@@ -892,7 +892,27 @@ async function detailSheet(id){
       ${l.sharing_rules ? `<div>${ic('shield')}<span class="grow"><b>How ${esc(l.service)} sharing works</b><span>${esc(l.sharing_rules)}</span></span></div>` : ''}
     </div>
     ${S.me ? btn : `<button class="btn primary block" data-act="auth">Sign in to join</button>`}
+    ${S.me && !v.is_host && l.seats_available > 0 ? `<button class="btn line block" data-act="gift" data-id="${l.id}">${ic('users')} Gift this seat to someone</button>` : ''}
     <div class="two"><button class="btn line" data-act="share" data-id="${l.id}">${ic('share')} Share this plan</button><button class="btn line" data-act="copy" data-v="${esc(planUrl(l.id))}">${ic('copy')} Copy link</button></div>`);
+}
+
+/* ---------- gift a seat (paid from your wallet, seat belongs to the person you name) ---------- */
+async function giftSheet(id){
+  if (needAuth()) return;
+  let l, q;
+  try { [l, q] = await Promise.all([API.rpc('listing_detail', {p_id:id}), API.rpc('join_quote', {p_listing:id, p_include_next:false})]); } catch(e){ toast(e.message); return; }
+  if (!q.ok){ toast(q.message || 'This plan cannot be gifted right now.'); return; }
+  const need = l.access_type !== 'LOGIN', phone = l.access_type === 'DATA';
+  const short = Math.max(q.total_kobo - q.wallet_kobo, 0);
+  openSheet('Gift a seat', `<form class="form" id="f-gift" data-id="${l.id}" data-agree="${esc(q.agreement_version)}" novalidate>
+    <div class="row">${tile(l)}<div class="grow"><h3>${esc(l.service)}</h3><p class="muted sm">${esc(l.plan)}</p></div></div>
+    <div class="field"><label for="g-user">Their SplitSub username</label><input id="g-user" autocapitalize="none" autocomplete="off" placeholder="e.g. ada_obi" required></div>
+    ${need ? `<div class="field"><label for="g-contact">${phone ? 'Phone number that should get the data' : 'Their email address (the host will invite it)'}</label><input id="g-contact" ${phone ? 'inputmode="tel"' : 'type="email" autocapitalize="none"'} required></div>` : ''}
+    <div class="kv"><div><span>Seat until ${esc(fmtDate(q.renewal_date))}</span><b>${naira(q.this_cycle_kobo)}</b></div><div><span>Service fee</span><b>${naira(q.fee_kobo)}</b></div><div><span>You pay from your wallet</span><b>${naira(q.total_kobo)}</b></div><div><span>Your wallet</span><b>${naira(q.wallet_kobo)}</b></div></div>
+    ${short > 0 ? `<p class="tip bad">Your wallet needs ${naira(short)} more. Top up your wallet, then come back.</p><button type="button" class="btn primary block" data-act="tab" data-v="wallet">Go to wallet</button>`
+    : `<label class="check"><input type="checkbox" id="g-agree"> <span>I have read and accept the <a href="terms.html" target="_blank" rel="noopener">agreement</a>. SplitSub is not affiliated with the streaming service.</span></label>
+    <button class="btn primary block" type="submit">Pay ${naira(q.total_kobo)} and send the gift</button>`}
+    <p class="muted xs">The seat, the access details and the order chat belong to the person you name. If the order is ever refunded, the money goes to their wallet.</p></form>`);
 }
 
 /* ---- Buying a seat: length (1/3/6/12 months) + start date ---- */
@@ -1700,6 +1720,7 @@ document.addEventListener('click', async e => {
     case 'inbox': UI.subs = 'orders'; go('mysubs'); break;
     case 'avatars': avatarSheet(); break;
     case 'savings': savingsSheet(); break;
+    case 'gift': giftSheet(id); break;
     case 'waitlist': if (needAuth()) break; if (await run(el, () => API.rpc('waitlist_join', {p_listing:id}), 'You are on the waitlist. We will message you when a seat opens.')) detailSheet(id); break;
     case 'waitleave': if (await run(el, () => API.rpc('waitlist_leave', {p_listing:id}), 'You left the waitlist.')) detailSheet(id); break;
     case 'showFull': UI.withSeats = false; render(); break;
@@ -1758,6 +1779,13 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, btn = f.querySelector('[type=submit]'), val = id => ($('#' + id) || {}).value || '';
   switch (f.id){
+    case 'f-gift': {
+      const un = val('g-user').trim().replace(/^@/, ''), ct = val('g-contact').trim();
+      if (!un){ toast('Enter the username of the person you are gifting.'); break; }
+      if (!$('#g-agree') || !$('#g-agree').checked){ toast('Please accept the agreement to continue.'); break; }
+      let done = null;
+      if (await run(btn, async () => { done = await API.rpc('gift_seat_wallet', {p_listing:f.dataset.id, p_username:un, p_contact:ct, p_include_next:false, p_agree:f.dataset.agree}); }, 'Gift sent! They have been notified.')){ closeSheet(); await refresh(); }
+      break; }
     case 'f-invite': {
       const em = val('iv-email').trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){ toast('Enter a valid email address.'); break; }
