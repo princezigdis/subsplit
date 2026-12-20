@@ -37,6 +37,8 @@ select t.setv('netflix', (select p.id::text from service_plans p join services s
 set role service_role;
 select payment_create(:'B', 'G-B1', 'TOPUP', 2000000); select payment_complete('G-B1', 2000000, 'NGN', 'q1', 'card');
 reset role;
+create or replace function t.rows_visible() returns int language plpgsql as $$ declare n int; begin select count(*) into n from public.listing_access; return n; exception when insufficient_privilege then return 0; end $$;
+grant execute on function t.rows_visible() to authenticated;
 -- ---- host flow
 set role authenticated; set "request.jwt.claim.sub" = :'H';
 select t.err('C1 no agreement is refused', format($$select host_create_listing_v2(%L::uuid,30,4,'Email: a Password: b','',current_date+5,true,false)$$, t.v('netflix')), '%agreement%');
@@ -54,8 +56,6 @@ set role authenticated; set "request.jwt.claim.sub" = :'H';
 select t.ok('C9 host sees own login in my_listings', (select (x ->> 'access_details') = 'Email: host@x.com Password: s3cret' from jsonb_array_elements(my_listings()) x where x ->> 'id' = t.v('L'))) ;
 select t.err('C10 users cannot call _access_plain', format($$select _access_plain(%L::uuid)$$, t.v('L')), '%permission denied%');
 select t.err('C11 users cannot read the key', 'select _cred_key()', '%permission denied%');
-create or replace function t.rows_visible() returns int language plpgsql as $$ declare n int; begin select count(*) into n from public.listing_access; return n; exception when insufficient_privilege then return 0; end $$;
-grant execute on function t.rows_visible() to authenticated;
 select t.ok('C12 users cannot read any listing_access row', t.rows_visible() = 0);
 set "request.jwt.claim.sub" = :'E';
 select t.err('C13 stranger cannot get_access', format($$select get_access(%L::uuid)$$, t.v('L')), '%');
