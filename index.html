@@ -1015,43 +1015,50 @@ function requestsSheet(){
 }
 
 /* ---------- host: share a subscription ---------- */
-const H = {service:null, plan:null, markup:null, seats:null};
+const H = {service:null, plan:null, markup:null, seats:null, step:1, renewal:'', pub:true, access:'', note:''};
 let PENDING_REF = '';
 function createSheet(){
   if (needAuth()) return;
   const services = S.catalog.services;
   if (!services.length){ toast('No services are open for sharing yet.'); return; }
   H.service = H.service && services.find(s => s.id === H.service) ? H.service : null;
+  H.step = 1; H.renewal = ''; H.pub = true; H.access = ''; H.note = '';
   renderCreate();
 }
+function hSave(){ const g = id => { const e = $('#' + id); return e ? e.value : null; };
+  const a = g('h-access'), n = g('h-note'), r = g('h-renew'); if (a !== null) H.access = a; if (n !== null) H.note = n; if (r !== null) H.renewal = r;
+  const pb = $('#h-public'); if (pb) H.pub = pb.checked; }
 function renderCreate(){
   const services = S.catalog.services, fee = (S.catalog.fee_bps || 1000) / 100;
   const s = services.find(x => x.id === H.service);
   const p = s ? (s.plans.find(x => x.id === H.plan) || s.plans[0]) : null;
   if (p && H.plan !== p.id){ H.plan = p.id; H.markup = p.max_markup_pct; H.seats = p.max_seats; }
-  let body = `<div class="stepno"><i>1</i> Choose the service</div>
-    <div class="svc-grid">${services.map(x => `<button type="button" data-act="hsvc" data-id="${x.id}" aria-pressed="${x.id === H.service}">${tile(x)}${esc(x.name)}</button>`).join('')}</div>`;
-  if (s && p){
+  if (!p) H.step = 1;
+  const dots = `<div class="stepbar" aria-label="Step ${H.step} of 3" style="display:flex;gap:6px;margin:4px 0 12px">${[1, 2, 3].map(n => `<i style="flex:1;height:5px;border-radius:5px;background:${n <= H.step ? 'var(--brand, #6d5dfc)' : 'var(--line, #e5e5ee)'}"></i>`).join('')}</div><p class="muted xs">Step ${H.step} of 3 · ${['Create subscription', 'Price and seats', 'Set up access'][H.step - 1]}</p>`;
+  let body = '';
+  if (H.step === 1){
+    body = `<div class="field"><label>Subscription</label>
+      <button type="button" class="btn line block" data-act="hpick" style="justify-content:space-between;text-align:left">${s ? `<span class="row" style="gap:10px">${tile(s)}<b>${esc(s.name)}</b></span>` : '<span>Choose a subscription</span>'}<span>${ic('down') || '▾'}</span></button></div>`;
+    if (s && p){
+      const a = ACCESS[p.access_type];
+      body += `${s.plans.length > 1 ? `<div class="field"><label for="h-plan">Plan</label><select id="h-plan">${s.plans.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+      <div class="kv">
+        <div><span>Normal price</span><b class="num">${naira(p.normal_kobo)}</b></div>
+        <div><span>Seat limit</span><b>${p.max_seats} seats · set by SplitSub</b></div>
+        <div><span>Access type</span><b>${a.label}</b></div>
+        <div><span>Period</span><b>${p.duration_days} days</b></div>
+      </div>
+      ${s.sharing_rules ? `<p class="tip">${esc(s.sharing_rules)}</p>` : ''}
+      <button class="btn primary block" data-act="hstep" data-v="2">Continue</button>`;
+    }
+  } else if (H.step === 2){
     const markups = []; for (let m = p.min_markup_pct; m <= p.max_markup_pct; m += 5) markups.push(m);
     if (!markups.includes(p.max_markup_pct)) markups.push(p.max_markup_pct);
     const locked = p.min_markup_pct === p.max_markup_pct;
     const seat = seatPrice(p.normal_kobo, p.max_seats, H.markup), total = Math.round(p.normal_kobo * (100 + H.markup) / 100), feeK = Math.round(seat * fee / 100);
-    const a = ACCESS[p.access_type];
-    body += `
-    ${s.plans.length > 1 ? `<div class="field"><label for="h-plan">Plan</label><select id="h-plan">${s.plans.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
-    <div class="stepno"><i>2</i> SplitSub's rules for ${esc(s.name)} ${esc(p.name)}</div>
-    <div class="kv">
-      <div><span>Normal price</span><b class="num">${naira(p.normal_kobo)}</b></div>
-      <div><span>Seat limit</span><b>${p.max_seats} seats · set by SplitSub</b></div>
-      <div><span>Allowed markup</span><b>${locked ? p.min_markup_pct + '% (fixed)' : p.min_markup_pct + '% to ' + p.max_markup_pct + '%'}</b></div>
-      <div><span>Access</span><b>${a.label}</b></div>
-      <div><span>Period</span><b>${p.duration_days} days</b></div>
-    </div>
-    ${s.sharing_rules ? `<p class="tip">${esc(s.sharing_rules)}</p>` : ''}
-    <div class="stepno"><i>3</i> Your markup and seats</div>
-    ${locked ? `<p class="sm">Platform markup: <b>${p.min_markup_pct}%</b></p>` : `<div class="chips">${markups.map(m => `<button type="button" class="chip" data-act="hmark" data-v="${m}" aria-pressed="${m === H.markup}">${m}%</button>`).join('')}</div>`}
+    body = `<h3 style="margin:0 0 6px">${esc(s.name)} ${esc(p.name)}</h3>
+    ${locked ? `<p class="sm">Platform markup: <b>${p.min_markup_pct}%</b></p>` : `<div class="field"><span class="lbl2">Your markup</span><div class="chips">${markups.map(m => `<button type="button" class="chip" data-act="hmark" data-v="${m}" aria-pressed="${m === H.markup}">${m}%</button>`).join('')}</div></div>`}
     <div class="field"><label for="h-seats">Seats you will sell</label><select id="h-seats">${Array.from({length:p.max_seats}, (_, i) => i + 1).map(n => `<option ${n === H.seats ? 'selected' : ''}>${n}</option>`).join('')}</select><small>SplitSub allows up to ${p.max_seats}. The seat price stays the same whatever you choose.</small></div>
-    <div class="stepno"><i>4</i> What you earn</div>
     <div class="kv">
       <div><span>Normal price</span><b class="num">${naira(p.normal_kobo)}</b></div>
       <div><span>Your markup ${H.markup}%</span><b class="num">${naira(total - p.normal_kobo)}</b></div>
@@ -1062,21 +1069,30 @@ function renderCreate(){
       <div><span>If all ${H.seats} seats are paid</span><b class="num">${naira((seat - feeK) * H.seats)}</b></div>
     </div>
     <p class="muted xs">Final prices are calculated by SplitSub. Your share becomes available to withdraw when each member's ${p.duration_days}-day period ends.</p>
-    <form class="form" id="f-create" novalidate>
-      <div class="stepno"><i>5</i> Access and proof</div>
+    <div class="two"><button class="btn line" data-act="hstep" data-v="1">Back</button><button class="btn primary" data-act="hstep" data-v="3">Continue</button></div>`;
+  } else {
+    const a = ACCESS[p.access_type], isLogin = p.access_type === 'LOGIN';
+    const minD = lagosPlus(1), maxD = lagosPlus(Math.min(p.duration_days || 30, 366));
+    body = `<form class="form" id="f-create" novalidate>
       ${p.host_instructions ? `<p class="tip">${esc(p.host_instructions)}</p>` : ''}
-      <div class="field"><label for="h-access">${p.access_type === 'LOGIN' ? 'Login details for members' : 'Instructions for members (optional)'}</label>
-        <textarea id="h-access" placeholder="${p.access_type === 'LOGIN' ? 'Email: …\nPassword: …\nUse only the profile with your name.' : 'e.g. I send invites within 2 hours of payment.'}"></textarea>
-        <small>Only members who have paid can see this. Never shown on Explore.</small></div>
-      <div class="field"><label for="h-note">Note on your listing (optional)</label><input id="h-note" maxlength="300" placeholder="e.g. Please don't change the PIN"></div>
+      <div class="field"><label for="h-renew">Next Renewal Date</label><input id="h-renew" type="date" min="${minD}" max="${maxD}" value="${esc(H.renewal)}"><small>The day your own subscription renews. Members are billed from today until this date, so everyone shares one billing date.</small></div>
+      <div class="field"><label for="h-access">${isLogin ? 'Login details for members' : 'Instructions for members (optional)'}</label>
+        ${isLogin ? `<textarea id="h-access" autocomplete="off" spellcheck="false" placeholder="Email: …\nPassword: …\nUse only the profile with your name." style="-webkit-text-security:disc">${esc(H.access)}</textarea><button type="button" class="btn line sm" data-act="hreveal">${ic('eye') || ''} Show / hide</button>` : `<textarea id="h-access" placeholder="e.g. I send invites within 2 hours of payment.">${esc(H.access)}</textarea>`}
+        <small>${isLogin ? 'Encrypted when saved. Only members who have paid can see it. Never shown on Explore.' : 'Only members who have paid can see this.'}</small></div>
+      <div class="field"><label for="h-note">Note on your listing (optional)</label><input id="h-note" maxlength="300" value="${esc(H.note)}" placeholder="e.g. Please don't change the PIN"></div>
+      <label class="check" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span><b>Public Visibility</b><br><small class="muted">On: shown on Explore. Off: only people with your link can join.</small></span><input type="checkbox" id="h-public" ${H.pub ? 'checked' : ''}></label>
       ${p.host_proof_required ? `<div class="field"><label for="h-proof">Proof you own this plan</label><input id="h-proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"><small>A receipt or a screenshot of the subscription page. Max 5 MB. Only SplitSub sees it. Your listing goes live only after an admin approves it.</small></div>` : ''}
       <div class="field"><label for="h-proofnote">Anything we should know? (optional)</label><input id="h-proofnote" maxlength="500" placeholder="e.g. Renews on the 5th every month"></div>
       <label class="check"><input type="checkbox" id="h-own"> I own and pay for this plan, and I'll share it the way ${esc(s.name)} allows.</label>
       <label class="check"><input type="checkbox" id="h-agree"> <span>${esc(settings().agreement_text || 'I understand and agree that funds from this listing will be held in a 30-day escrow cycle before becoming available for withdrawal.')}</span></label>
-      <button class="btn primary block" type="submit">Submit for review</button>
+      <div class="two"><button class="btn line" type="button" data-act="hstep" data-v="2">Back</button><button class="btn primary" type="submit">Submit for review</button></div>
     </form>`;
   }
-  openSheet('Share a subscription', `<p class="muted sm">SplitSub sets the normal price and seat limit. You choose your markup and we calculate a fair seat price.</p>${body}`);
+  openSheet('Share a subscription', `${dots}${body}`);
+}
+function hpickSheet(){
+  const services = S.catalog.services;
+  openSheet('Choose a subscription', `<div class="svc-grid">${services.map(x => `<button type="button" data-act="hsvc" data-id="${x.id}" aria-pressed="${x.id === H.service}">${tile(x)}${esc(x.name)}</button>`).join('')}</div>`);
 }
 
 async function manageSheet(id){
@@ -1452,6 +1468,9 @@ document.addEventListener('click', async e => {
     case 'report': reportSheet(id, !!el.dataset.chat); break;
     case 'create': createSheet(); break;
     case 'hsvc': H.service = id; H.plan = null; renderCreate(); break;
+    case 'hpick': hpickSheet(); break;
+    case 'hstep': hSave(); H.step = +v; renderCreate(); break;
+    case 'hreveal': { const t = $('#h-access'); if (t) t.style.webkitTextSecurity = t.style.webkitTextSecurity === 'none' ? 'disc' : 'none'; break; }
     case 'hmark': H.markup = +v; renderCreate(); break;
     case 'mmark': $('#m-markup').value = v; el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === el)); break;
     case 'manage': manageSheet(id); break;
@@ -1629,7 +1648,7 @@ document.addEventListener('submit', async e => {
       const file = $('#h-proof') && $('#h-proof').files[0];
       if (p.host_proof_required && !file){ toast('Add proof that you own this plan (receipt or screenshot).'); break; }
       const r = await run(btn, async () => {
-        const c = await API.rpc('host_create_listing', {p_plan:p.id, p_markup_pct:H.markup, p_seats:H.seats, p_access:val('h-access'), p_note:val('h-note')});
+        const c = await API.rpc('host_create_listing_v2', {p_plan:p.id, p_markup_pct:H.markup, p_seats:H.seats, p_access:val('h-access'), p_note:val('h-note'), p_renewal_date:val('h-renew') || null, p_public:$('#h-public').checked, p_agree:true});
         const path = await uploadProof(c.listing_id, file);
         return API.rpc('host_submit_listing', {p_listing:c.listing_id, p_proof_path:path, p_proof_note:val('h-proofnote'), p_agree:true});
       });
