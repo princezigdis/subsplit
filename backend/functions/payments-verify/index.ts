@@ -41,7 +41,7 @@ async function providerOf(reference: string): Promise<string> {
     const p = String(rows?.[0]?.provider ?? "").toUpperCase();
     if (p === "PAYSTACK" || p === "FLUTTERWAVE") return p;
   } catch { /* fall through */ }
-  return FLW_SECRET && !PAYSTACK_SECRET ? "FLUTTERWAVE" : (PAYSTACK_SECRET ? "PAYSTACK" : "FLUTTERWAVE");
+  return FLW_SECRET ? "FLUTTERWAVE" : "PAYSTACK";   // no provider recorded = a payment from before the Paystack upgrade
 }
 
 const cors = {
