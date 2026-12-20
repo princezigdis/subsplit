@@ -224,7 +224,7 @@ const pill = (map, k) => P(...(map[k] || ['neutral', k]));
 
 const PAGES = [['dashboard','Dashboard','home'],['desk','Approval desk','check'],['search','Find transaction','search'],['users','Users','users'],['services','Services','grid'],['listings','Listings','list'],
   ['proofs','Proof verification','check'],['memberships','Memberships','seat'],['chats','Messages','chat'],['payments','Payments','card'],['wallet','Wallet ledger','book'],['credits','Wallet credits','plus'],
-  ['deposits','Bank transfers','card'],['withdrawals','Withdrawals','bank'],['disputes','Disputes','flag'],['support','Support','chat'],['requests','Subscription requests','list'],['inquiries','Collab & invest messages','chat'],['promos','Referrals & promos','flag'],['creators','Creators & partners','users'],['messages','Bulk messages','chat'],['searches','Search history','search'],['audit','Audit logs','log'],['settings','Settings','cog']];
+  ['deposits','Bank transfers','card'],['withdrawals','Withdrawals','bank'],['disputes','Disputes','flag'],['risk','Risk & fraud','flag'],['support','Support','chat'],['requests','Subscription requests','list'],['inquiries','Collab & invest messages','chat'],['promos','Referrals & promos','flag'],['creators','Creators & partners','users'],['messages','Bulk messages','chat'],['searches','Search history','search'],['audit','Audit logs','log'],['settings','Settings','cog']];
 let BADGE = {};
 let ME = null, DASH = null, SETTINGS = null, page = 'dashboard', filter = {}, cache = {};
 try { page = PAGES.some(p => p[0] === sessionStorage.getItem('admin-page')) ? sessionStorage.getItem('admin-page') : 'dashboard'; } catch(e){}
@@ -439,6 +439,41 @@ const PAGE = {
           <button class="btn sm danger" data-act="dispute" data-id="${d.id}" data-v="SUSPEND_HOST" data-confirm="Tap again to suspend host">Suspend host</button>
         </div>` : ''}
     </div>`).join('') : '<div class="empty">No disputes here.</div>'}</div>`;
+  },
+
+  async risk(){
+    const st = filter.status ?? 'OPEN';
+    const [list, lists] = await Promise.all([API.rpc('admin_risk_flags', {p_status:st}), API.rpc('admin_risk_ip_lists')]);
+    const KIND = {IP_SHARED:'Many accounts on one network', IP_AUTO_BLOCK:'New account blocked automatically', IP_BLOCKED_LOGIN:'Blocked network used', BIG_TOPUP:'Large top-up',
+      TOPUP_BURST:'Many top-ups quickly', QUICK_CASHOUT:'Deposit then withdrawal', RAPID_REFUNDS:'Repeated refunds', FAILED_PAYMENTS:'Many failed payments'};
+    const SEV = {HIGH:['bad','High'], MEDIUM:['warn','Medium'], LOW:['neutral','Low']};
+    const c = lists.settings || {};
+    const set = (k, label, hint) => `<div class="field"><label for="rk-${k}">${label}</label><input id="rk-${k}" inputmode="numeric" value="${esc(String(c[k] ?? ''))}">${hint ? `<span class="muted xs">${hint}</span>` : ''}</div>`;
+    return `<div class="ptitle"><h1>Risk & fraud</h1><button class="btn sm line" data-act="riskscan">Check now</button></div>
+    <p class="muted sm">Flags are warnings for you to look at. The only automatic action is suspending a brand-new account that is the ${c.ip_block_at || 5}th (or more) on one network. You can restore it in one tap.</p>
+    ${chipsFor('status', [['OPEN','Open'],['ACTIONED','Acted on'],['DISMISSED','Dismissed'],['','All']], st)}
+    <div class="grid">${list.length ? list.map(f => `<div class="card">
+      <div class="row between"><div><b>${esc(KIND[f.kind] || f.kind)}</b><p class="muted sm">${fmtDT(f.created_at)}${f.username ? ' · @' + esc(f.username) : ''}${f.ip ? ' · network ' + esc(f.ip) : ''}</p></div>${pill(SEV, f.severity)}</div>
+      ${f.ip ? `<p class="sm">${f.accounts_on_ip} account(s) on this network${f.ip_blocked ? ' · <b>blocked</b>' : ''}${f.ip_allowed ? ' · <b>allowed</b>' : ''}</p>` : ''}
+      ${f.detail && Object.keys(f.detail).length ? `<p class="muted xs">${esc(Object.entries(f.detail).map(([k, v]) => k.replace(/_kobo$/, '') + ': ' + (/_kobo$/.test(k) ? naira(v) : v)).join(' · '))}</p>` : ''}
+      ${f.note ? `<p class="secret">Note: ${esc(f.note)}</p>` : ''}
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        ${f.ip ? `<button class="btn sm soft" data-act="ipopen" data-v="${esc(f.ip)}">See accounts</button>` : ''}
+        ${f.user_id ? `<button class="btn sm soft" data-act="user" data-id="${f.user_id}">Open user</button>` : ''}
+        ${f.status === 'OPEN' ? `<button class="btn sm line" data-act="riskrev" data-id="${f.id}" data-v="DISMISS">Dismiss</button><button class="btn sm good" data-act="riskrev" data-id="${f.id}" data-v="ACTION">Mark handled</button>` : `<button class="btn sm line" data-act="riskrev" data-id="${f.id}" data-v="REOPEN">Reopen</button>`}
+      </div></div>`).join('') : '<div class="empty">Nothing here. Good.</div>'}</div>
+    <div class="card"><h3>Blocked networks</h3>${lists.blocked.length ? lists.blocked.map(b => `<div class="row between"><span><b>${esc(b.ip)}</b> <span class="muted xs">${esc(b.note || '')}</span></span><button class="btn sm line" data-act="ipunblock" data-v="${esc(b.ip)}">Unblock</button></div>`).join('') : '<p class="muted sm">None. Open a flag, tap "See accounts", then "Block this network".</p>'}
+      <h3>Allowed networks</h3>${lists.allowed.length ? lists.allowed.map(b => `<div class="row between"><span><b>${esc(b.ip)}</b> <span class="muted xs">${esc(b.note || '')}</span></span></div>`).join('') : '<p class="muted sm">None. Allow a network you trust (a school, an office, a mobile network many people share) so it is never flagged.</p>'}</div>
+    <form class="card form" id="f-risk" novalidate><h3>Risk settings</h3>
+      ${set('ip_warn_at', 'Warn when accounts on one network reach', 'Default 3 (more than 2).')}
+      ${set('ip_block_at', 'Block new accounts when the network has', 'Default 5. Only accounts younger than the days below.')}
+      ${set('ip_new_days', 'A "new account" is younger than (days)', '')}
+      ${set('topup_big_kobo', 'Large top-up from (kobo, 100 kobo = ₦1)', 'Default 10,000,000 = ₦100,000.')}
+      ${set('topup_burst_count', 'Many top-ups: how many', '')}${set('topup_burst_minutes', '...within (minutes)', '')}
+      ${set('cashout_hours', 'Deposit then withdrawal: look back (hours)', '')}${set('cashout_pct', '...withdrawing at least (% of the deposit)', '')}
+      ${set('refund_count', 'Repeated refunds: how many', '')}${set('refund_days', '...within (days)', '')}
+      ${set('failed_count', 'Failed payments: how many', '')}${set('failed_minutes', '...within (minutes)', '')}
+      <button class="btn primary" type="submit">Save settings</button></form>`;
   },
 
   async support(){
@@ -1075,6 +1110,16 @@ function ticketSheet(id){
 }
 
 /* ---------- actions ---------- */
+async function ipSheet(ip){
+  let r; try { r = await API.rpc('admin_ip_accounts', {p_ip:ip}); } catch(e){ toast(e.message); return; }
+  openSheet('Network ' + esc(ip), `<p class="muted sm">${r.accounts.length} account(s) have signed in from here${r.blocked ? ' · <b>this network is blocked</b>' : ''}${r.allowed ? ' · <b>this network is allowed</b>' : ''}.</p>
+    <div class="grid">${r.accounts.map(a => `<div class="card"><div class="row between"><div><b>@${esc(a.username)}</b><p class="muted sm">${esc(a.email)}<br>Joined ${fmtDT(a.created_at)} · last seen here ${fmtDT(a.last_seen)}</p></div>${a.status === 'SUSPENDED' ? P('bad', 'Suspended') : P('good', 'Active')}</div>
+      <div class="row" style="gap:8px">${a.status === 'SUSPENDED' ? `<button class="btn sm good" data-act="riskuser" data-id="${a.id}" data-v="ACTIVE" data-ip="${esc(ip)}">Restore</button>` : `<button class="btn sm danger" data-act="riskuser" data-id="${a.id}" data-v="SUSPENDED" data-ip="${esc(ip)}" data-confirm="Tap again to suspend">Suspend</button>`}<button class="btn sm soft" data-act="user" data-id="${a.id}">Open user</button></div></div>`).join('')}</div>
+    <div class="field"><label for="ip-note">Note (optional)</label><input id="ip-note" maxlength="200"></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">${r.blocked ? `<button class="btn line" data-act="ipunblock" data-v="${esc(ip)}">Unblock network</button>` : `<button class="btn danger" data-act="ipblock" data-v="${esc(ip)}" data-confirm="Tap again: block this network">Block this network</button>`}
+      <button class="btn good" data-act="ipallow" data-v="${esc(ip)}">Allow this network</button></div>
+    <p class="muted xs">Blocking suspends new accounts that sign in from this network and signs older ones out there. Allowing it stops all flags for it.</p>`);
+}
 async function run(btn, fn, ok, after){
   const old = btn ? btn.innerHTML : '';
   if (btn){ btn.disabled = true; btn.textContent = 'Working…'; }
@@ -1137,6 +1182,13 @@ document.addEventListener('click', async e => {
     case 'mrefund': run(el, () => API.rpc('admin_refund', {p_id:id, p_amount_kobo:v === 'part' ? toKobo($('#ms-amt').value) : null, p_note:$('#ms-note').value}), 'Refunded to the member\'s wallet.'); break;
     case 'mrelease': run(el, () => API.rpc('admin_release', {p_id:id, p_note:$('#ms-note').value}), 'Released to the host.'); break;
     case 'cardpay': run(el, async () => { await API.rpc('admin_set_card_payments', {p_on:v === '1'}); SETTINGS = await API.rpc('admin_get_settings'); }, v === '1' ? 'Card payments are ON.' : 'Card payments are OFF. Customers will see bank transfer only.'); break;
+    case 'riskrev': { run(el, () => API.rpc('admin_risk_review', {p_id:id, p_action:v, p_note:''}), v === 'DISMISS' ? 'Dismissed.' : v === 'ACTION' ? 'Marked as handled.' : 'Reopened.'); break; }
+    case 'riskscan': run(el, async () => { const n = await API.rpc('admin_risk_scan_now'); toast(n ? n + ' new flag(s).' : 'Nothing new.'); }, 'Checked.'); break;
+    case 'ipopen': ipSheet(v); break;
+    case 'ipblock': run(el, () => API.rpc('admin_block_ip', {p_ip:v, p_note:($('#ip-note') || {}).value || ''}), 'Network blocked. New accounts there are suspended.'); break;
+    case 'ipunblock': run(el, () => API.rpc('admin_unblock_ip', {p_ip:v}), 'Network unblocked.'); break;
+    case 'ipallow': run(el, () => API.rpc('admin_allow_ip', {p_ip:v, p_note:($('#ip-note') || {}).value || ''}), 'Network allowed. Its flags were closed.'); break;
+    case 'riskuser': run(el, () => API.rpc('admin_risk_user_status', {p_id:id, p_status:v, p_note:'From Risk page'}), v === 'ACTIVE' ? 'Account restored.' : 'Account suspended.', () => ipSheet(el.dataset.ip)); break;
     case 'movesheet': moveSheet(id); break;
     case 'mvcancel': run(el, () => API.rpc('admin_cancel_move', {p_id:id, p_note:''}), 'Move cancelled. The member was told.'); break;
     case 'creator': creatorSheet(id); break;
@@ -1202,6 +1254,9 @@ document.addEventListener('submit', async e => {
       starts_at:val('pr-start') ? new Date(val('pr-start')).toISOString() : null, ends_at:val('pr-end') ? new Date(val('pr-end')).toISOString() : null,
       requires_referral:chk('pr-req'), active:chk('pr-active')}}), 'Promotion saved.'); break;
     case 'f-uedit': run(btn, () => API.rpc('admin_edit_user', {p_id:f.dataset.id, p_full_name:val('ue-name'), p_phone:val('ue-phone'), p_note:'Edited in admin'}), 'Profile saved.'); break;
+    case 'f-risk': {
+      const o = {}; for (const k of ['ip_warn_at','ip_block_at','ip_new_days','topup_big_kobo','topup_burst_count','topup_burst_minutes','cashout_hours','cashout_pct','refund_count','refund_days','failed_count','failed_minutes']) o[k] = Number(String(val('rk-' + k)).replace(/[,\s]/g, ''));
+      run(btn, () => API.rpc('admin_save_risk_settings', {p:o}), 'Risk settings saved.'); break; }
     case 'f-buyerfee': {
       const tiers = [];
       for (const line of val('bf-tiers').split('\n').map(x => x.trim()).filter(Boolean)){

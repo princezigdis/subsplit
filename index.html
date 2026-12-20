@@ -410,8 +410,21 @@ async function loadAll(){
   if (m){ [S.me, S.subs, S.hosting, S.wallet, S.notes, S.orders, S.requests, S.refs, S.creator] = m; }
   else { S.me = null; S.subs = []; S.hosting = []; S.wallet = null; S.notes = []; S.orders = []; S.requests = []; S.refs = null; S.creator = null; }
 }
+/* ---------- network check: warns or blocks when many accounts share one network (settings: admin Risk page) ---------- */
+async function trackIp(){
+  if (UI.ipDone || !S.me) return;
+  UI.ipDone = true;
+  try {
+    const r = await API.fn('track-ip');
+    if (r && r.blocked){
+      await API.signOut(); UI.tab = 'explore'; toast('Access from this network is blocked. Please contact support.'); await refresh();
+    } else if (r && r.warned){
+      openSheet('A quick heads-up', `<p>We noticed <b>more than 2 accounts</b> signing in from the same network.</p><p class="muted">If this is shared Wi-Fi, you do not need to do anything. Opening or sharing many accounts can lead to your accounts being blocked.</p><button class="btn primary block" data-act="close">I understand</button>`);
+    }
+  } catch(e){ /* the check never stops anyone from using the app */ }
+}
 async function refresh(){
-  try { await loadAll(); render(); }
+  try { await loadAll(); render(); trackIp(); }
   catch(e){ app.innerHTML = `<div class="center-screen"><div class="empty" style="max-width:420px"><b>We couldn't load SplitSub</b><span>${esc(e.message)}</span><button class="btn primary" onclick="refresh()">Try again</button></div></div>`; }
 }
 
