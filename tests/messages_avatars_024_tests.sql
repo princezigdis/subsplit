@@ -79,5 +79,18 @@ reset role;
 insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000aa', 'newbie@subsplit.test', '{"full_name":"New User"}');
 select t.ok('E15 new sign-ups get a default avatar', (select avatar_id from profiles where id = '00000000-0000-0000-0000-0000000000aa') is not null);
 
+-- 026 additions: outfits
+reset role;
+select t.ok('G1 plain id is valid', _avatar_ok('av01'));
+select t.ok('G2 outfit id is valid', _avatar_ok('av05:gown:3') and _avatar_ok('av12:suit'));
+select t.ok('G3 junk is not valid', not _avatar_ok('av13') and not _avatar_ok('av01:cape') and not _avatar_ok('av01:suit:9') and not _avatar_ok('av01:suit;drop'));
+set role authenticated; set "request.jwt.claim.sub" = :'B';
+select set_my_avatar('av03:suit:2');
+select t.ok('G4 outfit saved', (select avatar_id from profiles where id = :'B'::uuid) = 'av03:suit:2');
+select t.err('G5 bad outfit refused', $$select set_my_avatar('av03:cape')$$, '%Pick one%');
+reset role;
+select t.ok('G6 new sign-ups start as Kai', (select avatar_id from profiles where id = '00000000-0000-0000-0000-0000000000aa') = 'av01');
+
 select case when ok then 'PASS' else 'FAIL' end as r, name, case when ok then '' else detail end from t.results order by n;
 select 'TOTAL', count(*) filter (where ok) || ' passed, ' || count(*) filter (where not ok) || ' failed' from t.results;
+
