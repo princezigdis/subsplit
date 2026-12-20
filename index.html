@@ -760,6 +760,12 @@ async function confirmSheet(id){
   if (v.is_host){ toast('This is your own plan.'); return; }
   if (v.is_member){ toast('You already have a seat in this plan.'); return; }
   if (l.seats_available <= 0){ toast('Sorry, this plan is full.'); return; }
+  /* Listings with a shared renewal date use prorated billing; older listings keep the length + start-date checkout below. */
+  if (l.renewal_date){
+    let q; try { q = await API.rpc('join_quote', {p_listing:id, p_include_next:false}); } catch(e){ toast(e.message); return; }
+    if (q.ok){ return proratedSheet(l, q); }
+    if (q.reason === 'PAST' || q.reason === 'RENEWS_TODAY'){ toast(q.message || 'This plan renews today, so it is not open for new members right now. Please check back after the renewal.'); return; }
+  }
   const lens = (l.allowed_months || [1]).slice().sort((x, y) => x - y);
   J = {l, wallet:v.wallet_kobo || 0, months:lens[0], start:lagosToday()};
   const contact = needsContact(l.access_type)
@@ -795,6 +801,57 @@ function jSync(){
       : s.manual_funding
         ? `<p class="tip warn">Card payments are paused right now. Add ${naira(short)} to your wallet by bank transfer, then come back to join.</p><button class="btn primary block" data-act="fundNeed" data-v="${short}">${ic('wallet')} Add ${naira(short)} by bank transfer</button>`
         : `<p class="tip warn">Adding money is paused right now. Please message support and we will help you.</p><button class="btn line block" data-act="tickets">${ic('chat')} Message support</button>`;
+}
+
+
+/* ---- Prorated checkout: pay for the days left in this cycle (+ optionally next month) ---- */
+let PJ = null;
+function proratedSheet(l, q){
+  const a = ACCESS[l.access_type];
+  PJ = {l, q, next:false, agree:false};
+  const contact = needsContact(l.access_type)
+    ? `<div class="field"><label for="j-contact">${a.ask}</label><input id="j-contact" ${l.access_type === 'DATA' ? 'inputmode="tel" placeholder="0803 123 4567"' : 'type="email" inputmode="email" placeholder="you@gmail.com"'} value="${esc(l.access_type === 'DATA' ? S.me.profile.phone : S.me.profile.email)}"><small>Only the host sees this, to give you access.</small></div>` : '';
+  openSheet('Confirm your seat', `
+    <div class="row">${tile(l)}<div class="grow"><h3>${esc(l.service)}</h3><p class="muted sm">${esc(l.plan)} · @${esc(l.host_username)}${l.host_verified ? ' ✓' : ''} · ${a.label} · ${l.seats_available} of ${l.seats_total} available seats</p></div></div>
+    <div class="kv" id="p-sum"></div>
+    <label class="check" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="p-next" data-act="pnext"><span><b>Also pay for next month</b><br><small class="muted" id="p-nextnote"></small></span></label>
+    ${contact}
+    <div class="tip" id="p-agree-box"><label class="check" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="p-agree" data-act="pagree"><span class="xs" id="p-agree-text"></span></label></div>
+    <div id="p-pay" style="display:grid;gap:10px"></div>
+    <p class="muted xs" style="text-align:center">Your seat is held from today until the plan's renewal date. The host is paid after the 30-day protection period.</p>`);
+  $('#p-agree-text').textContent = q.agreement_text || 'I understand that this is a third-party subscription shared by the host, and that SplitSub is not affiliated with, endorsed by or sponsored by the service provider.';
+  pSync();
+}
+async function pRequote(){
+  try { PJ.q = await API.rpc('join_quote', {p_listing:PJ.l.id, p_include_next:PJ.next}); } catch(e){ toast(e.message); return; }
+  pSync();
+}
+function pSync(){
+  if (!PJ || !$('#p-sum')) return;
+  const q = PJ.q, l = PJ.l;
+  $('#p-nextnote').textContent = `Adds ${naira(q.next_month_kobo)} so your seat continues without a break.`;
+  const cyc = ({MONTHLY:'Monthly', QUARTERLY:'Every 3 months', YEARLY:'Yearly'})[q.billing_cycle] || 'Monthly';
+  $('#p-sum').innerHTML = `<div><span>Seat price</span><b class="num">${naira(q.seat_kobo)}${per(l.duration_days)}</b></div>
+    <div><span>This cycle (${q.days_left} day${q.days_left === 1 ? '' : 's'} left)</span><b class="num">${naira(q.this_cycle_kobo)}</b></div>
+    ${PJ.next ? `<div><span>Next month</span><b class="num">${naira(q.next_month_kobo)}</b></div>` : ''}
+    <div><span>Service fee</span><b class="num">${naira(q.fee_kobo)}</b></div>
+    <div><span>Billing Cycle</span><b>${cyc}</b></div>
+    <div><span>Next Billing Date</span><b>${fmtDate(new Date(q.next_billing_date))}</b></div>
+    <div class="total"><span>Total to pay</span><b class="num">${naira(q.total_kobo)}</b></div>`;
+  const total = q.total_kobo, short = q.shortfall_kobo, s = settings(), ok = PJ.agree, dis = ok ? '' : ' disabled';
+  let h;
+  if (q.wallet_covers){
+    h = `<button class="btn primary block" data-act="pWallet" data-id="${l.id}"${dis}>Proceed to payment · ${naira(total)}</button><p class="muted xs" style="text-align:center">Paid from your wallet (${naira(q.wallet_kobo)})</p>`;
+  } else if (cardOn()){
+    h = `<div class="info"><div>${ic('wallet')}<span class="grow"><b>Your wallet balance is not enough</b><span>Available ${naira(q.wallet_kobo)} · Required ${naira(total)} · Shortfall ${naira(short)}</span></span></div></div>
+      ${q.wallet_kobo > 0 ? `<button class="btn primary block" data-act="pCard" data-id="${l.id}" data-v="1"${dis}>Pay shortfall only · ${naira(short)}</button><button class="btn line block" data-act="pCard" data-id="${l.id}" data-v="0"${dis}>Pay full amount · ${naira(total)}</button>` : `<button class="btn primary block" data-act="pCard" data-id="${l.id}" data-v="0"${dis}>Proceed to payment · ${naira(total)}</button>`}
+      <p class="muted xs" style="text-align:center">You'll pay securely online: card, bank transfer or USSD. ${q.wallet_kobo > 0 ? 'Paying the shortfall uses your wallet for the rest.' : ''}</p>`;
+  } else if (s.manual_funding){
+    h = `<p class="tip warn">Card payments are paused right now. Add ${naira(short)} to your wallet by bank transfer, then come back to join.</p><button class="btn primary block" data-act="fundNeed" data-v="${short}">${ic('wallet')} Add ${naira(short)} by bank transfer</button>`;
+  } else {
+    h = `<p class="tip warn">Adding money is paused right now. Please message support and we will help you.</p><button class="btn line block" data-act="tickets">${ic('chat')} Message support</button>`;
+  }
+  $('#p-pay').innerHTML = h + (ok ? '' : '<p class="muted xs" style="text-align:center">Tick the box above to continue.</p>');
 }
 
 async function accessSheet(lid){
@@ -1361,6 +1418,14 @@ document.addEventListener('click', async e => {
       if (r){ const l = S.listings.find(x => x.id === id) || {}; await accessSheet(id); toast(`You joined ${l.service || 'the plan'} for ${lenWord(mo)}!`); }
       break; }
     case 'payCard': { const c = $('#j-contact'); startPay(el, {purpose:'SEAT', listing_id:id, contact:c ? c.value.trim() : '', months:J ? J.months : 1, start_date:J ? J.start : lagosToday()}); break; }
+    case 'pnext': if (PJ){ PJ.next = el.checked; pRequote(); } break;
+    case 'pagree': if (PJ){ PJ.agree = el.checked; pSync(); } break;
+    case 'pWallet': { const c = $('#j-contact'); if (!PJ || !PJ.agree) break;
+      const r = await run(el, () => API.rpc('join_prorated_wallet', {p_listing:id, p_contact:c ? c.value.trim() : '', p_include_next:PJ.next, p_agree:PJ.q.agreement_version}));
+      if (r){ const l = S.listings.find(x => x.id === id) || PJ.l || {}; await accessSheet(id); toast(`You joined ${l.service || 'the plan'}!`); }
+      break; }
+    case 'pCard': { const c = $('#j-contact'); if (!PJ || !PJ.agree) break;
+      startPay(el, {purpose:'SEAT', listing_id:id, contact:c ? c.value.trim() : '', include_next:PJ.next, use_wallet:v === '1', agree:PJ.q.agreement_version}); break; }
     case 'jlen': if (J){ J.months = +v; el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === el)); jSync(); } break;
     case 'rnlen': if (RN){ RN.months = +v; el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === el)); rnSync(); } break;
     case 'fundNeed': fundSheet(+v); break;
