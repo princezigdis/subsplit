@@ -138,7 +138,7 @@ s.was{color:var(--muted);font-size:14px}
 .seats{display:flex;gap:5px}
 .seats i{flex:1;height:7px;border-radius:99px;background:var(--brand)}
 .seats i.free{background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
-.host{display:inline-flex;align-items:center;gap:4px}
+.host{display:inline-flex;align-items:center;gap:5px}
 .host .ic{width:15px;height:15px;color:var(--brand)}
 .meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13.5px;color:var(--muted)}
 .low{color:var(--warn);font-weight:700}
@@ -376,7 +376,8 @@ function tile(o, big){
   return `<span class="tile ${big ? 'lg' : ''}" style="background:${esc(c)};color:${textOn(c)}">${esc((o.service || o.name || '?')[0])}</span>`;
 }
 function seatBar(total, taken){ return `<div class="seats" role="img" aria-label="${taken} of ${total} seats taken">${Array.from({length:total}, (_, i) => `<i class="${i < taken ? '' : 'free'}"></i>`).join('')}</div>`; }
-const hostTag = l => `<span class="host">@${esc(l.host_username)}${l.host_verified ? ic('badge') + 'Verified host' : ''}</span>`;
+const hostPic = (id, px) => avatarOk(id) ? `<span style="width:${px}px;height:${px}px;border-radius:50%;overflow:hidden;display:inline-block;flex:none">${avatarSVG(id)}</span>` : '';
+const hostTag = l => `<span class="host">${hostPic(l.host_avatar, 20)}@${esc(l.host_username)}${l.host_verified ? ic('badge') + 'Verified host' : ''}</span>`;
 
 /* ---------- state ---------- */
 let S = {catalog:null, listings:[], me:null, subs:[], hosting:[], wallet:null, notes:[], tickets:null, orders:[], requests:[], refs:null, creator:null};
@@ -758,7 +759,7 @@ function viewWallet(){
   const wPill = {PENDING:'<span class="pill warn">Requested</span>', APPROVED:'<span class="pill brand">Approved</span>', PAID:'<span class="pill good">Paid</span>', REJECTED:'<span class="pill bad">Returned</span>'};
   const hosting = S.hosting.length || b.earnings_kobo || b.pending_kobo || b.total_earned_kobo;
   return `
-  <div class="ptitle"><h1>Wallet</h1><button class="btn line sm" data-act="feecalc">Fee calculator</button></div>
+  <div class="ptitle"><h1>Wallet</h1><span class="row" style="gap:8px"><button class="btn line sm" data-act="savings">My savings</button><button class="btn line sm" data-act="feecalc">Fee calculator</button></span></div>
   <div class="money">
     <div class="lbl"><span>Available balance</span><button class="eye" data-act="hide" aria-label="${UI.hide ? 'Show' : 'Hide'} balance">${ic(UI.hide ? 'eyeoff' : 'eye')}</button></div>
     <div class="big num">${money(b.available_kobo)}</div>
@@ -867,7 +868,7 @@ async function detailSheet(id){
     <div style="display:grid;gap:8px">${seatBar(l.seats_total, l.seats_occupied)}<p class="sm muted">${l.seats_total} total seats · ${l.seats_occupied} taken · <b class="${l.seats_available === 1 ? 'low' : ''}">${l.seats_available} available</b></p></div>
     <div class="info">
       <div>${ic(a.icon)}<span class="grow"><b>${a.label}</b><span>${a.how}</span></span></div>
-      <div>${ic('user')}<span class="grow"><b>Hosted by @${esc(l.host_username)}</b><span>${l.host_verified ? 'Verified host' : 'Host'}${l.host_name ? ' · ' + esc(l.host_name) : ''}</span></span></div>
+      <div>${avatarOk(l.host_avatar) ? hostPic(l.host_avatar, 28) : ic('user')}<span class="grow"><b>Hosted by @${esc(l.host_username)}</b><span>${l.host_verified ? 'Verified host' : 'Host'}${l.host_name ? ' · ' + esc(l.host_name) : ''}</span></span></div>
       <div>${ic('clock')}<span class="grow"><b>Pay for ${esc(lensText(l))}</b><span>Pick the length and the day it starts. The host is paid one month at a time, so unused months can always be refunded. Renew or turn on auto-renew in My Subs.</span></span></div>
       ${l.note ? `<div>${ic('chat')}<span class="grow"><b>Note from the host</b><span>${esc(l.note)}</span></span></div>` : ''}
       ${l.sharing_rules ? `<div>${ic('shield')}<span class="grow"><b>How ${esc(l.service)} sharing works</b><span>${esc(l.sharing_rules)}</span></span></div>` : ''}
@@ -1117,6 +1118,19 @@ function printReceipt(){
   if (!w){ window.print(); return; }
   w.document.write(`<!doctype html><title>Receipt ${esc(RCPT.txn_id)}</title><body style="font-family:Arial;max-width:520px;margin:24px auto;color:#17172b"><div style="background:#5B5BD6;color:#fff;padding:16px;border-radius:12px;font:bold 20px Arial">${esc(settings().site_name)} · ${RCPT.kind === 'PURCHASE' ? 'Purchase receipt' : 'Withdrawal receipt'}</div><table style="width:100%;border-collapse:collapse;margin-top:12px">${rcptRows(RCPT).map(([k, v]) => `<tr><td style="padding:8px 4px;border-bottom:1px solid #e6e6f0;color:#6b6b85">${esc(k)}</td><td style="padding:8px 4px;border-bottom:1px solid #e6e6f0;text-align:right;font-weight:bold">${esc(v)}</td></tr>`).join('')}</table><script>window.onload=()=>window.print()<\/script></body>`);
   w.document.close();
+}
+
+/* ---------- spending summary ---------- */
+async function savingsSheet(){
+  openSheet('My savings', '<p class="muted">Loading…</p>');
+  let r; try { r = await API.rpc('my_spending_summary'); } catch(e){ closeSheet(); toast(e.message); return; }
+  const rows = (r.items || []).map(i => `<div><span>${esc(i.service)} · ${esc(i.plan)}</span><b>${i.save > 0 ? 'Save ' + naira(i.save) + '/mo' : naira(i.pay) + '/mo'}</b></div>`).join('');
+  $('#sheet-box').querySelector('p.muted').outerHTML = `<div class="form">
+    ${r.items.length ? `<div class="card" style="text-align:center"><div class="muted sm">You save every month</div><div style="font:800 32px var(--f-display)">${naira(r.monthly_saved_kobo)}</div><div class="muted sm">${naira(r.yearly_saved_kobo)} a year if you keep your current plans</div></div>
+    <div class="kv"><div><span>You pay per month</span><b>${naira(r.monthly_pay_kobo)}</b></div><div><span>Paying alone would cost</span><b>${naira(r.monthly_full_kobo)}</b></div>${rows}</div>`
+    : `<div class="empty"><b>No active plans yet</b><span>Join a plan from Explore and your savings will show here.</span></div>`}
+    <div class="kv"><div><span>Spent in the last 30 days</span><b>${naira(r.spent_30d_kobo)}</b></div><div><span>Spent in total</span><b>${naira(r.spent_total_kobo)}</b></div></div>
+    <p class="muted xs">Savings compare your seat price with each plan's normal full price. Service fees are not included in the monthly figures.</p></div>`;
 }
 
 /* ---------- fee calculator ---------- */
@@ -1667,6 +1681,7 @@ document.addEventListener('click', async e => {
     case 'notes': notesSheet(); break;
     case 'inbox': UI.subs = 'orders'; go('mysubs'); break;
     case 'avatars': avatarSheet(); break;
+    case 'savings': savingsSheet(); break;
     case 'avPick': UI.av.c = v; avRedraw(); break;
     case 'avOutfit': UI.av.f = v; avRedraw(); break;
     case 'avColor': UI.av.k = +v; avRedraw(); break;

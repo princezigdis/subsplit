@@ -91,6 +91,13 @@ select t.err('G5 bad outfit refused', $$select set_my_avatar('av03:cape')$$, '%P
 reset role;
 select t.ok('G6 new sign-ups start as Kai', (select avatar_id from profiles where id = '00000000-0000-0000-0000-0000000000aa') = 'av01');
 
+-- 027 additions: spending summary
+set role authenticated; set "request.jwt.claim.sub" = :'B';
+select t.ok('H1 summary returns a list', jsonb_typeof(my_spending_summary() -> 'items') = 'array');
+select t.ok('H2 summary numbers are sane', (my_spending_summary() ->> 'monthly_saved_kobo')::bigint >= 0 and (my_spending_summary() ->> 'spent_total_kobo')::bigint >= 0);
+reset role;
+select t.ok('H3 anonymous visitors cannot call it', not has_function_privilege('anon', 'public.my_spending_summary()', 'execute'));
+
 select case when ok then 'PASS' else 'FAIL' end as r, name, case when ok then '' else detail end from t.results order by n;
 select 'TOTAL', count(*) filter (where ok) || ' passed, ' || count(*) filter (where not ok) || ' failed' from t.results;
 
