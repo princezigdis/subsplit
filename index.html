@@ -404,6 +404,8 @@ async function loadAll(){
   const [cat, list] = await pub;
   S.catalog = cat; S.listings = list;
   const m = mine ? await mine : null;
+  S.arCount = 0;
+  if (m && m[2] && m[2].length){ try { S.arCount = await API.rpc('host_pending_access_count'); } catch(e){ S.arCount = 0; } }
   if (m){ [S.me, S.subs, S.hosting, S.wallet, S.notes, S.orders, S.requests, S.refs, S.creator] = m; }
   else { S.me = null; S.subs = []; S.hosting = []; S.wallet = null; S.notes = []; S.orders = []; S.requests = []; S.refs = null; S.creator = null; }
 }
@@ -604,7 +606,7 @@ function viewMySubs(){
   const tabs = [['active','Active',current.length],['expiring','Expiring soon',expiring.length],['past','Past',past.length],['orders','Orders & chats',S.orders.length],['hosting','Shared by me',S.hosting.length]];
   const list = {active:current, expiring, past}[UI.subs];
   const body = UI.subs === 'orders' ? ordersHTML() : UI.subs === 'hosting'
-    ? (S.hosting.length ? `<div class="list">${S.hosting.map(hostCard).join('')}</div>` : `<div class="empty"><b>Earn from your empty seats</b><span>Share a family or team plan you already pay for. SplitSub sets fair prices for you.</span><button class="btn soft sm" data-act="create">Share a subscription</button></div>`)
+    ? (S.hosting.length ? `<button class="btn ${S.arCount ? 'primary' : 'line'} block" data-act="accessReqs" style="margin-bottom:10px">${ic('key')} Access requests${S.arCount ? ` · ${S.arCount} pending` : ''}</button><div class="list">${S.hosting.map(hostCard).join('')}</div>` : `<div class="empty"><b>Earn from your empty seats</b><span>Share a family or team plan you already pay for. SplitSub sets fair prices for you.</span><button class="btn soft sm" data-act="create">Share a subscription</button></div>`)
     : (list.length ? `<div class="list">${list.map(subCard).join('')}</div>` : `<div class="empty"><b>${UI.subs === 'past' ? 'No past subscriptions' : UI.subs === 'expiring' ? 'Nothing ending soon' : "You haven't joined a plan yet"}</b>${UI.subs === 'active' ? `<button class="btn soft sm" data-act="tab" data-v="explore">Find a seat</button>` : ''}</div>`);
   return `
   <div class="ptitle"><h1>My Subs</h1><button class="btn primary sm" data-act="create">${ic('plus')} Share</button></div>
@@ -857,15 +859,29 @@ function pSync(){
 async function accessSheet(lid){
   let a;
   try { a = await API.rpc('get_access', {p_listing:lid}); } catch(e){ toast(e.message); return; }
-  const t = ACCESS[a.access_type];
-  const waiting = a.access_type !== 'LOGIN' && a.access_status !== 'SENT';
-  openSheet('Your access', `
-    ${a.access_type === 'LOGIN'
-      ? `<div class="secret" id="secret">${esc(a.details) || 'The host has not added the login yet. Please message support.'}</div>${a.details ? `<button class="btn soft" data-act="copy" data-v="${esc(a.details)}">${ic('copy')} Copy details</button>` : ''}`
-      : `<div class="info"><div>${ic(t.icon)}<span class="grow"><b>${waiting ? 'Waiting for the host' : 'Access sent'}</b><span>${waiting ? 'The host will send your ' + t.label.toLowerCase() + ' to ' : 'The host sent it to '}<b style="display:inline;color:var(--ink)">${esc(a.contact)}</b>.</span></span></div></div>
-         ${a.details ? `<div class="secret">${esc(a.details)}</div>` : ''}`}
-    ${a.customer_instructions ? `<p class="tip">${esc(a.customer_instructions)}</p>` : ''}
-    <button class="btn primary block" data-act="close">Got it</button>`);
+  const t = ACCESS[a.access_type], isLogin = a.access_type === 'LOGIN', mid = a.membership_id;
+  const sent = a.access_status === 'SENT';
+  const needMail = !isLogin && a.access_type !== 'DATA' && a.access_type !== 'OTHER';
+  const dates = a.ends_at ? `<div class="kv"><div><span>Plan</span><b>${esc(a.service || '')} ${esc(a.plan || '')}</b></div>${a.host ? `<div><span>Host</span><b>@${esc(a.host)}</b></div>` : ''}
+    <div><span>Started</span><b>${fmtDate(a.starts_at)}</b></div><div><span>Paid until</span><b>${fmtDate(a.ends_at)}</b></div>
+    ${a.renewal_date ? `<div><span>Next renewal</span><b>${fmtDate(a.renewal_date)}</b></div>` : ''}</div>` : '';
+  let step = '';
+  if (isLogin){
+    step = `<div class="secret" id="secret">${esc(a.details) || 'The host has not added the login yet. Please message support.'}</div>${a.details ? `<button class="btn soft" data-act="copy" data-v="${esc(a.details)}">${ic('copy')} Copy details</button>` : ''}
+      ${mid ? `<button class="btn line block" data-act="reqOtp" data-id="${mid}">Request OTP from host</button><p class="muted xs">If the service asks for a code, tap this and your host is told right away.</p>` : ''}`;
+  } else if (needMail && mid){
+    step = `<div class="info"><div>${ic(t.icon)}<span class="grow"><b>${sent ? 'Invite sent' : 'Send your email to the host'}</b><span>${sent ? 'The host sent it to ' : 'Use the email of your own ' + esc(a.service || 'account') + ' account. The host will add it.'} ${sent ? `<b style="display:inline;color:var(--ink)">${esc(a.contact)}</b>.` : ''}</span></span></div></div>
+      <form class="form" id="f-invite" data-id="${mid}" novalidate><div class="field"><label for="iv-email">${esc(t.ask)}</label><input id="iv-email" type="email" inputmode="email" value="${esc(a.contact || S.me.profile.email || '')}"></div>
+      <button class="btn ${sent ? 'line' : 'primary'} block" type="submit">${sent ? 'Send my email again' : 'Send email to host'}</button></form>`;
+  } else {
+    step = `<div class="info"><div>${ic(t.icon)}<span class="grow"><b>${sent ? 'Access sent' : 'Waiting for the host'}</b><span>${sent ? 'The host sent it to ' : 'The host will send your ' + t.label.toLowerCase() + ' to '}<b style="display:inline;color:var(--ink)">${esc(a.contact)}</b>.</span></span></div></div>${a.details ? `<div class="secret">${esc(a.details)}</div>` : ''}`;
+  }
+  const confirm = mid && !a.access_confirm ? `<div class="tip"><b>Do you have access now?</b><div class="two" style="margin-top:8px"><button class="btn primary" data-act="confirmAccess" data-id="${mid}" data-v="1">Yes, I have access</button><button class="btn line" data-act="confirmAccess" data-id="${mid}" data-v="0">Not yet</button></div></div>`
+    : a.access_confirm === 'YES' ? `<p class="sm" style="color:var(--good)">${ic('check')} You confirmed your access.</p>`
+    : a.access_confirm === 'NOT_YET' ? `<p class="tip warn">The host knows you do not have access yet. You can message them below.</p><button class="btn primary block" data-act="confirmAccess" data-id="${mid}" data-v="1">I have access now</button>` : '';
+  openSheet('Your access', `${step}${a.customer_instructions ? `<p class="tip">${esc(a.customer_instructions)}</p>` : ''}${confirm}${dates}
+    ${mid ? `<button class="btn line block" data-act="chat" data-id="${mid}">${ic('chat')} Message the host</button>` : ''}
+    <button class="btn primary block" data-act="close">Done</button>`);
 }
 
 function reportSheet(mid, fromChat){
@@ -1012,6 +1028,19 @@ function requestsSheet(){
       <div class="field"><label for="sg-note">Details (optional)</label><input id="sg-note" maxlength="300"></div>
       <button class="btn primary block" type="submit">Suggest a Subscription</button></form>
     ${S.requests.length ? `<div class="rows-list">${S.requests.map(r => `<div><span class="grow"><b class="sm">${esc(r.service_name)}</b><br><span class="muted xs">${fmtDate(r.created_at)}${r.note ? ' · ' + esc(r.note) : ''}</span></span>${st[r.status]}</div>`).join('')}</div>` : '<p class="muted sm">You have not asked for anything yet.</p>'}`);
+}
+
+/* ---------- host: access requests (pending first, then completed) ---------- */
+async function accessReqSheet(){
+  let rows;
+  try { rows = await API.rpc('host_access_requests'); } catch(e){ toast(e.message); return; }
+  const label = {INVITE:'Add this email', OTP:'Needs a code (OTP)', NOT_YET:'Cannot access yet'};
+  const pend = rows.filter(r => r.status === 'PENDING'), done = rows.filter(r => r.status !== 'PENDING');
+  const card = r => `<div class="card"><div class="row"><div class="grow"><b>@${esc(r.buyer)}</b> · ${esc(r.service)} ${esc(r.plan)}<br><span class="muted xs">${esc(label[r.kind] || r.kind)}${r.detail ? ': ' + esc(r.detail) : ''} · ${fmtDT(r.created_at)}</span></div></div>
+    <div class="two">${r.detail && r.kind === 'INVITE' ? `<button class="btn line sm" data-act="copy" data-v="${esc(r.detail)}">${ic('copy')} Copy email</button>` : ''}<button class="btn soft sm" data-act="chat" data-id="${r.membership_id}">${ic('chat')} Chat</button>
+    ${r.status === 'PENDING' ? `<button class="btn primary sm" data-act="doneReq" data-id="${r.id}">Mark done</button>` : '<span class="pill neutral">Done</span>'}</div></div>`;
+  openSheet('Access requests', `${pend.length ? `<h3 class="sm">Pending (${pend.length})</h3><div class="list">${pend.map(card).join('')}</div>` : '<p class="muted sm">No one is waiting for you. 🎉</p>'}
+    ${done.length ? `<h3 class="sm" style="margin-top:14px">Completed</h3><div class="list">${done.map(card).join('')}</div>` : ''}`);
 }
 
 /* ---------- host: share a subscription ---------- */
@@ -1464,6 +1493,10 @@ document.addEventListener('click', async e => {
       if (navigator.share){ try { await navigator.share({title:settings().site_name, text, url}); break; } catch(err){ if (err.name === 'AbortError') break; } }
       copyText(url); break; }
     case 'access': accessSheet(id); break;
+    case 'reqOtp': { if (await run(el, () => API.rpc('member_request_otp', {p_membership:id}), 'Your host has been asked for a code.')) toast('Your host has been asked for a code.'); break; }
+    case 'confirmAccess': { const lid = (S.subs.find(x => x.id === id) || {}).listing_id; if (await run(el, () => API.rpc('member_confirm_access', {p_membership:id, p_yes:v === '1'}), v === '1' ? 'Great, enjoy!' : 'Thanks. The host has been told.')){ if (lid) accessSheet(lid); } break; }
+    case 'accessReqs': accessReqSheet(); break;
+    case 'doneReq': if (await run(el, () => API.rpc('host_complete_access_request', {p_request:id}), 'Marked as done.')) accessReqSheet(); break;
     case 'renew': renewSheet(id); break;
     case 'report': reportSheet(id, !!el.dataset.chat); break;
     case 'create': createSheet(); break;
@@ -1559,6 +1592,12 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, btn = f.querySelector('[type=submit]'), val = id => ($('#' + id) || {}).value || '';
   switch (f.id){
+    case 'f-invite': {
+      const em = val('iv-email').trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){ toast('Enter a valid email address.'); break; }
+      const lid = (S.subs.find(x => x.id === f.dataset.id) || {}).listing_id;
+      if (await run(btn, () => API.rpc('member_request_invite', {p_membership:f.dataset.id, p_email:em}), 'Sent. Your host will add you.') && lid) accessSheet(lid);
+      break; }
     case 'f-signin': {
       const em = val('a-email').trim(), pw = val('a-pass');
       if (!em || !pw){ toast('Enter your email and password.'); break; }

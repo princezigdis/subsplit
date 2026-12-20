@@ -162,3 +162,32 @@ do $$ declare f text; begin
 
 -- the buyer's own order JSON also carries the confirmation state
 -- (kept separate from access_status READY/WAITING/SENT, which the host drives)
+
+-- the access sheet also needs the order id, confirmation state and dates
+CREATE OR REPLACE FUNCTION public.get_access(p_listing uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare me profiles; l listings; p service_plans; m memberships; v_details text;
+begin
+  me := _me();
+  select * into l from listings where id = p_listing;
+  if not found then raise exception 'Plan not found.'; end if;
+  select * into m from memberships where listing_id = p_listing and buyer_id = me.id
+    and (status = 'DISPUTED' or (status = 'ACTIVE' and ends_at > now())) order by starts_at limit 1;
+  if l.host_id <> me.id and m.id is null and not is_admin() then
+    raise exception using errcode = '42501', message = 'Only members of this plan can see its access details.';
+  end if;
+  select * into p from service_plans where id = l.plan_id;
+  v_details := _access_plain(p_listing);
+  if m.id is null and l.host_id <> me.id then
+    perform _audit_system('CREDENTIAL_VIEWED_BY_ADMIN', 'listing', p_listing::text, null, jsonb_build_object('admin', me.id), '');
+  end if;
+  return jsonb_build_object('access_type', p.access_type, 'details', coalesce(v_details, ''),
+    'customer_instructions', p.customer_instructions, 'access_status', m.access_status, 'contact', m.contact,
+    'membership_id', m.id, 'access_confirm', m.access_confirm, 'starts_at', m.starts_at, 'ends_at', m.ends_at,
+    'renewal_date', l.renewal_date, 'service', (select s.name from services s where s.id = p.service_id), 'plan', p.name,
+    'host', (select username from profiles where id = l.host_id), 'billing_days', p.duration_days);
+end $function$;
