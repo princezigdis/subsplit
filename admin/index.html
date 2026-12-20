@@ -223,7 +223,7 @@ const TST = {OPEN:['warn','Waiting for us'], ANSWERED:['good','Answered'], CLOSE
 const pill = (map, k) => P(...(map[k] || ['neutral', k]));
 
 const PAGES = [['dashboard','Dashboard','home'],['desk','Approval desk','check'],['search','Find transaction','search'],['users','Users','users'],['services','Services','grid'],['listings','Listings','list'],
-  ['proofs','Proof verification','check'],['memberships','Memberships','seat'],['chats','Order chats','chat'],['payments','Payments','card'],['wallet','Wallet ledger','book'],['credits','Wallet credits','plus'],
+  ['proofs','Proof verification','check'],['memberships','Memberships','seat'],['chats','Messages','chat'],['payments','Payments','card'],['wallet','Wallet ledger','book'],['credits','Wallet credits','plus'],
   ['deposits','Bank transfers','card'],['withdrawals','Withdrawals','bank'],['disputes','Disputes','flag'],['support','Support','chat'],['requests','Subscription requests','list'],['inquiries','Collab & invest messages','chat'],['promos','Referrals & promos','flag'],['creators','Creators & partners','users'],['messages','Bulk messages','chat'],['searches','Search history','search'],['audit','Audit logs','log'],['settings','Settings','cog']];
 let BADGE = {};
 let ME = null, DASH = null, SETTINGS = null, page = 'dashboard', filter = {}, cache = {};
@@ -451,6 +451,15 @@ const PAGE = {
 
   async settings(){
     const s = SETTINGS = await API.rpc('admin_get_settings');
+    let bf = {min_kobo:20000, bps:0, tiers:[]};
+    try { bf = await API.rpc('admin_buyer_fee'); } catch(e){ /* older database: section hidden */ bf = null; }
+    const tierText = bf ? (bf.tiers || []).map(t => `${t.upto_kobo == null ? 'rest' : nairaInput(t.upto_kobo)} = ${t.flat_kobo != null ? nairaInput(t.flat_kobo) : (t.bps / 100) + '%'}`).join('\n') : '';
+    const feeCard = bf ? `<form class="card form" id="f-buyerfee" novalidate><h3>Service Fee Settings</h3>
+      <p class="tip">The fee a buyer pays on top of the seat price. It is charged once per purchase (never twice for the same checkout). Leave the tiers empty to charge just the minimum plus the percentage.</p>
+      <div class="two"><div class="field"><label for="bf-min">Minimum fee (₦)</label><input id="bf-min" inputmode="decimal" value="${nairaInput(bf.min_kobo)}"></div>
+      <div class="field"><label for="bf-pct">Percentage of the amount (%)</label><input id="bf-pct" inputmode="decimal" value="${bf.bps / 100}"></div></div>
+      <div class="field"><label for="bf-tiers">Tiers (optional)</label><textarea id="bf-tiers" placeholder="5000 = 100&#10;20000 = 2%&#10;rest = 3%">${esc(tierText)}</textarea><small>One per line: "up to amount = flat ₦ fee" or "up to amount = percent". The last line must be "rest = …".</small></div>
+      <button class="btn primary" type="submit">Save service fee</button></form>` : '';
     return `<div class="ptitle"><h1>Platform settings</h1></div>
     <form class="form" id="f-settings" novalidate>
       <div class="card form"><h3>Website text</h3>
@@ -479,7 +488,7 @@ const PAGE = {
         <div class="two"><div class="field"><label for="st-wa">Old WhatsApp number (digits, optional)</label><input id="st-wa" inputmode="tel" value="${esc(s.support_whatsapp)}" placeholder="2348012345678"></div>
         <div class="field"><label for="st-email">Support email</label><input id="st-email" type="email" value="${esc(s.support_email)}"></div></div></div>
       <div class="card form"><h3>Money rules</h3>
-        <div class="kv"><div><span>Platform commission</span><b>${s.fee_bps / 100}% (fixed in the database)</b></div><div><span>Host markup limit</span><b>10% to 30% (fixed)</b></div><div><span>Purchase fee</span><b>₦200 flat (fixed)</b></div><div><span>Withdrawal fee</span><b>Set in the list below</b></div><div><span>Escrow for host earnings</span><b>30 days (fixed)</b></div><div><span>Minimums</span><b>Deposit ₦100 · Withdrawal ₦1,000 or more</b></div></div>
+        <div class="kv"><div><span>Platform commission</span><b>${s.fee_bps / 100}% (fixed in the database)</b></div><div><span>Host markup limit</span><b>10% to 30% (fixed)</b></div><div><span>Purchase fee</span><b>Set in Service Fee Settings below</b></div><div><span>Withdrawal fee</span><b>Set in the list below</b></div><div><span>Escrow for host earnings</span><b>30 days (fixed)</b></div><div><span>Minimums</span><b>Deposit ₦100 · Withdrawal ₦1,000 or more</b></div></div>
         <div class="two"><div class="field"><label for="st-minw">Smallest withdrawal (₦)</label><input id="st-minw" inputmode="decimal" value="${nairaInput(s.min_withdrawal_kobo)}"></div>
         <div class="field"><label for="st-mint">Smallest top-up (₦)</label><input id="st-mint" inputmode="decimal" value="${nairaInput(s.min_topup_kobo)}"></div>
         <div class="field"><label for="st-maxt">Largest top-up (₦)</label><input id="st-maxt" inputmode="decimal" value="${nairaInput(s.max_topup_kobo)}"></div>
@@ -490,6 +499,7 @@ const PAGE = {
         <label class="check"><input type="checkbox" id="st-auto" ${s.auto_approve_listings ? 'checked' : ''}> Auto-approve listings for plans that don't require verification</label></div>
       <button class="btn primary" type="submit">Save settings</button>
     </form>
+    ${feeCard}
     <form class="card form" id="f-fees" novalidate><h3>Withdrawal fee list</h3>
       <p class="tip">The fee a user pays depends on how much they withdraw. Each row covers amounts up to the "Up to" amount, starting just above the row before it. The last row covers everything above. Changes show in the customer app straight away and apply to new withdrawals only.</p>
       <div id="fee-rows">${feeRowsHtml(s.withdrawal_fee_tiers)}</div>
@@ -546,7 +556,7 @@ const PAGE = {
 
   async chats(){
     const list = cache.chats = await API.rpc('admin_order_chats', {p_search:filter.cq || ''});
-    return `<div class="ptitle"><h1>Order chats</h1><span class="muted">${list.length} orders</span></div>
+    return `<div class="ptitle"><h1>Messages</h1><span class="muted">${list.length} orders</span></div>
     <form class="search" id="f-csearch"><input id="cq" placeholder="Order ID or username" value="${esc(filter.cq || '')}" autocapitalize="none"><button class="btn primary">Search</button></form>
     <div class="rows">${list.length ? list.map(o => `<div class="tap" data-act="achat" data-id="${o.id}">${tile(o)}<span class="grow"><b>${esc(o.service)}</b> <span class="muted sm">${esc(o.txn_ref || '')}</span><br><span class="muted xs">@${esc(o.buyer)} ↔ @${esc(o.host)} · ${o.messages} message(s)${o.last_message ? ' · “' + esc(o.last_message) + '”' : ''}</span></span>${pill(MST, o.status)}</div>`).join('') : '<div><span class="muted">No orders match.</span></div>'}</div>`;
   },
@@ -1192,6 +1202,16 @@ document.addEventListener('submit', async e => {
       starts_at:val('pr-start') ? new Date(val('pr-start')).toISOString() : null, ends_at:val('pr-end') ? new Date(val('pr-end')).toISOString() : null,
       requires_referral:chk('pr-req'), active:chk('pr-active')}}), 'Promotion saved.'); break;
     case 'f-uedit': run(btn, () => API.rpc('admin_edit_user', {p_id:f.dataset.id, p_full_name:val('ue-name'), p_phone:val('ue-phone'), p_note:'Edited in admin'}), 'Profile saved.'); break;
+    case 'f-buyerfee': {
+      const tiers = [];
+      for (const line of val('bf-tiers').split('\n').map(x => x.trim()).filter(Boolean)){
+        const m = line.match(/^(rest|[\d.,₦]+)\s*=\s*([\d.,₦]+)\s*(%?)$/i);
+        if (!m){ toast('Check this line: ' + line); return; }
+        const o = {upto_kobo: /^rest$/i.test(m[1]) ? null : toKobo(m[1])};
+        if (m[3]) o.bps = Math.round(parseFloat(m[2].replace(/,/g, '')) * 100); else o.flat_kobo = toKobo(m[2]);
+        tiers.push(o);
+      }
+      run(btn, () => API.rpc('admin_save_buyer_fee', {p_min_kobo:toKobo(val('bf-min')), p_bps:Math.round((parseFloat(val('bf-pct')) || 0) * 100), p_tiers:tiers}), 'Service fee saved. New checkouts use it now.'); break; }
     case 'f-fees': run(btn, () => API.rpc('admin_save_fee_tiers', {p_tiers:readFeeRows()}), 'Fee list saved. The customer app uses it now.'); break;
     case 'f-udel': {
       if (!btn.dataset.armed){ btn.dataset.armed = '1'; const o = btn.innerHTML; btn.textContent = btn.dataset.confirm; setTimeout(() => { if (btn.isConnected){ delete btn.dataset.armed; btn.innerHTML = o; } }, 3500); break; }

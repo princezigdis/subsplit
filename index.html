@@ -415,10 +415,35 @@ async function refresh(){
 }
 
 /* ---------- top, nav ---------- */
+
+/* ---------- preset avatars (original SVGs, no uploads) ---------- */
+const AVATARS = {
+  av01:['#6D5DFC','#fff','smile'], av02:['#F97316','#fff','cool'], av03:['#10B981','#fff','wink'], av04:['#EC4899','#fff','smile'],
+  av05:['#0EA5E9','#fff','cool'], av06:['#EAB308','#3b2f00','wink'], av07:['#8B5CF6','#fff','smile'], av08:['#EF4444','#fff','cool'],
+  av09:['#14B8A6','#fff','wink'], av10:['#1F2937','#fff','smile'], av11:['#84CC16','#1a2e05','cool'], av12:['#F43F5E','#fff','wink']
+};
+function avatarSVG(id){
+  const a = AVATARS[id]; if (!a) return '';
+  const [bg, fg, kind] = a;
+  const eyes = kind === 'cool' ? `<rect x="22" y="30" width="20" height="7" rx="3.5" fill="${fg}"/><rect x="58" y="30" width="20" height="7" rx="3.5" fill="${fg}"/>`
+    : kind === 'wink' ? `<circle cx="32" cy="34" r="5" fill="${fg}"/><path d="M55 35q8-7 16 0" stroke="${fg}" stroke-width="4" fill="none" stroke-linecap="round"/>`
+    : `<circle cx="32" cy="34" r="5" fill="${fg}"/><circle cx="68" cy="34" r="5" fill="${fg}"/>`;
+  return `<svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true"><rect width="100" height="100" fill="${bg}"/>${eyes}<path d="M30 62q20 20 40 0" stroke="${fg}" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
+}
+function avatarHTML(id, name, cls){
+  return AVATARS[id] ? `<span class="avatar ${cls || ''}" style="overflow:hidden;padding:0">${avatarSVG(id)}</span>` : `<span class="avatar ${cls || ''}">${esc(initials(name))}</span>`;
+}
+function avatarSheet(){
+  const cur = S.me.profile.avatar_id;
+  openSheet('Choose your avatar', `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">${Object.keys(AVATARS).map(k => `<button type="button" data-act="setAvatar" data-v="${k}" aria-pressed="${k === cur}" aria-label="Avatar ${k.slice(2)}" style="border:3px solid ${k === cur ? 'var(--brand,#6d5dfc)' : 'transparent'};border-radius:50%;padding:0;background:none;aspect-ratio:1;overflow:hidden">${avatarSVG(k)}</button>`).join('')}</div>`);
+}
+
 function topBar(){
   const unread = S.me ? S.me.unread : 0;
+  const chats = S.me ? (S.me.unread_chats || 0) : 0;
   const right = S.me
-    ? `<button class="icon-btn" data-act="notes" aria-label="Notifications">${ic('bell')}${unread ? `<span class="dotn">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
+    ? `<button class="icon-btn" data-act="inbox" aria-label="Messages">${ic('chat')}${chats ? `<span class="dotn">${chats > 9 ? '9+' : chats}</span>` : ''}</button>
+       <button class="icon-btn" data-act="notes" aria-label="Notifications">${ic('bell')}${unread ? `<span class="dotn">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
        <button class="icon-btn" data-act="help" aria-label="Help">${ic('help')}</button>`
     : `<button class="icon-btn" data-act="help" aria-label="Help">${ic('help')}</button><button class="btn primary sm" data-act="auth">Sign in</button>`;
   return `<header class="top"><div class="top-in">
@@ -671,7 +696,7 @@ function viewAccount(){
   const p = S.me.profile;
   return `
   <div class="ptitle"><h1>Account</h1></div>
-  <div class="row"><span class="avatar">${esc(initials(p.full_name))}</span><div class="grow"><h3 style="font-size:19px">${esc(p.full_name || 'Your name')}</h3><p class="muted sm">@${esc(p.username)} · ${esc(p.email)}</p></div>${p.verified_host ? `<span class="pill brand">Verified host</span>` : ''}</div>
+  <div class="row"><button type="button" data-act="avatars" aria-label="Change avatar" style="background:none;border:0;padding:0">${avatarHTML(p.avatar_id, p.full_name)}</button><div class="grow"><h3 style="font-size:19px">${esc(p.full_name || 'Your name')}</h3><p class="muted sm">@${esc(p.username)} · ${esc(p.email)}</p></div>${p.verified_host ? `<span class="pill brand">Verified host</span>` : ''}</div>
   <div class="menu">
     <button data-act="create">${ic('plus')}<span class="grow">Share a subscription</span></button>
     <button data-act="hosting">${ic('layers')}<span class="grow">Plans I share</span><span class="muted sm">${S.hosting.length}</span></button>
@@ -898,7 +923,7 @@ function stopChat(){ if (CHAT.timer){ clearInterval(CHAT.timer); CHAT.timer = nu
 function msgHTML(m){
   const cls = m.role === 'SYSTEM' ? 'sys' : m.role === 'ADMIN' ? 'them adm' : m.mine ? 'me' : 'them';
   const who = m.role === 'SYSTEM' || m.mine ? '' : `<b>${m.role === 'ADMIN' ? 'SplitSub support' : '@' + esc(m.sender)} <span class="xs muted">(${m.role.toLowerCase()})</span></b>\n`;
-  return `<div class="msg ${cls}">${who}${esc(m.body)}<br><span class="xs muted">${fmtDT(m.created_at)}</span></div>`;
+  return `<div class="msg ${cls}">${who}${AVATARS[m.avatar_id] && cls !== 'sys' && !m.mine ? `<span style="float:left;width:22px;height:22px;border-radius:50%;overflow:hidden;margin:0 6px 2px 0">${avatarSVG(m.avatar_id)}</span>` : ''}${esc(m.body)}<br><span class="xs muted">${fmtDT(m.created_at)}</span></div>`;
 }
 async function chatSheet(mid, keepScroll){
   if (needAuth()) return;
@@ -1541,6 +1566,9 @@ document.addEventListener('click', async e => {
     case 'move': moveSheet(); break;
     case 'earnInfo': earnInfoSheet(); break;
     case 'notes': notesSheet(); break;
+    case 'inbox': UI.subs = 'orders'; go('mysubs'); break;
+    case 'avatars': avatarSheet(); break;
+    case 'setAvatar': if (await run(el, () => API.rpc('set_my_avatar', {p_avatar:v}), 'Avatar updated.')){ closeSheet(); await refresh(); } break;
     case 'help': helpSheet(); break;
     case 'tickets': ticketsSheet(); break;
     case 'ticket': ticketsSheet(id); break;
