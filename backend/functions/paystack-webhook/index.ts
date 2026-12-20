@@ -54,6 +54,12 @@ async function rpc(fn: string, args: Record<string, unknown>) {
   return data;
 }
 
+// When the customer pays Paystack's fee, tx.amount includes that fee; credit what was asked for.
+function paidKobo(tx: { amount?: unknown; requested_amount?: unknown }): number {
+  const amt = Math.round(Number(tx.amount));
+  const req = Math.round(Number(tx.requested_amount));
+  return Number.isFinite(req) && req > 0 && req <= amt ? req : amt;
+}
 async function isOurs(reference: string): Promise<boolean> {
   if (reference.startsWith("SS-")) return true;
   try {
@@ -105,7 +111,7 @@ Deno.serve(async (req: Request) => {
 
   try {
     await rpc("payment_complete", {
-      p_reference: reference, p_paid_kobo: Number(tx.amount), p_currency: String(tx.currency || ""),
+      p_reference: reference, p_paid_kobo: paidKobo(tx), p_currency: String(tx.currency || ""),
       p_provider_id: String(tx.id ?? ""), p_channel: String(tx.channel ?? ""),
     });
     return new Response("ok", { status: 200 });

@@ -52,6 +52,12 @@ const cors = {
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
+// When the customer pays Paystack's fee, tx.amount includes that fee; credit what was asked for.
+function paidKobo(tx: { amount?: unknown; requested_amount?: unknown }): number {
+  const amt = Math.round(Number(tx.amount));
+  const req = Math.round(Number(tx.requested_amount));
+  return Number.isFinite(req) && req > 0 && req <= amt ? req : amt;
+}
 async function finish(reference: string, tx: { amount_kobo: number; currency: string; id: string; channel: string }) {
   const result = await rpc("payment_complete", {
     p_reference: reference, p_paid_kobo: tx.amount_kobo, p_currency: tx.currency, p_provider_id: tx.id, p_channel: tx.channel,
@@ -81,7 +87,7 @@ Deno.serve(async (req: Request) => {
       if (String(tx.reference) !== reference) return reply({ status: "FAILED", message: "We could not match this payment." }, 404);
       const st = String(tx.status || "").toLowerCase();
       if (st === "success") {
-        return await finish(reference, { amount_kobo: Math.round(Number(tx.amount)), currency: String(tx.currency || ""), id: String(tx.id ?? ""), channel: String(tx.channel ?? "") });
+        return await finish(reference, { amount_kobo: paidKobo(tx), currency: String(tx.currency || ""), id: String(tx.id ?? ""), channel: String(tx.channel ?? "") });
       }
       if (st === "failed" || st === "reversed" || st === "abandoned") {
         await rpc("payment_fail", { p_reference: reference, p_status: st === "abandoned" ? "ABANDONED" : "FAILED", p_note: String(tx.gateway_response || st).slice(0, 200) });
