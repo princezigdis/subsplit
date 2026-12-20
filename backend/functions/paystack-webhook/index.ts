@@ -68,7 +68,24 @@ async function isOurs(reference: string): Promise<boolean> {
     return Array.isArray(rows) && rows.length > 0;
   } catch { return false; }
 }
-async function forward(raw: string, signature: string): Promise<boolean> {
+// If the customer paid Paystack's fee, charge.success carries amount = price + fee and requested_amount = price.
+// Hand the other site the price, signed again with the same key. If the fee was NOT added (you absorb it),
+// amount equals requested_amount and the event goes through untouched with its original signature.
+async function adjustForFee(raw: string, signature: string): Promise<{ raw: string; signature: string }> {
+  try {
+    const ev = JSON.parse(raw);
+    const d = ev?.data;
+    const amt = Number(d?.amount), req = Number(d?.requested_amount);
+    if (ev?.event === "charge.success" && Number.isFinite(amt) && Number.isFinite(req) && req > 0 && req < amt) {
+      d.amount = req;
+      const out = JSON.stringify(ev);
+      return { raw: out, signature: await hmacSha512Hex(out, PAYSTACK_SECRET) };
+    }
+  } catch { /* send as it came */ }
+  return { raw, signature };
+}
+async function forward(raw0: string, signature0: string): Promise<boolean> {
+  const { raw, signature } = await adjustForFee(raw0, signature0);
   for (let i = 0; i < 2; i++) {
     try {
       const r = await fetch(FORWARD_URL, {
