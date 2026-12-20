@@ -594,7 +594,7 @@ function card(l){
     ${seatBar(l.seats_total, l.seats_occupied)}
     <p class="sm ${left === 1 ? 'low' : ''}">${full ? 'Full' : `<b>${left} of ${l.seats_total}</b> seats available`}</p>
     <div class="meta">${hostTag(l)}<span>${ACCESS[l.access_type].label}</span><span>${esc(lensText(l))}</span></div>
-    <button class="btn ${full ? '' : 'primary'} block" data-act="join" data-id="${l.id}" ${full ? 'disabled' : ''}>${full ? 'Full' : 'Join seat'}</button>
+    <button class="btn ${full ? 'soft' : 'primary'} block" data-act="${full ? 'waitlist' : 'join'}" data-id="${l.id}">${full ? 'Full · Join waitlist' : 'Join seat'}</button>
   </article>`;
 }
 function suggestCard(){
@@ -636,6 +636,7 @@ function viewExplore(){
   <div class="chips scroll">${cats.map(c => `<button class="chip" data-act="cat" data-v="${esc(c)}" aria-pressed="${UI.cat === c}">${esc(c)}</button>`).join('')}</div>
   <div class="sec-head" id="plans"><h2>Available plans</h2><span class="muted sm" id="count">${items.length} plan${items.length === 1 ? '' : 's'}</span></div>
   <div class="list" id="feed">${feedHTML(items)}</div>
+  ${UI.withSeats && S.listings.some(l => l.seats_available <= 0) ? `<button class="btn line block" data-act="showFull">Show full plans · join the waitlist</button>` : ''}
   <section class="card">
     <h2 style="font-size:21px">How it works</h2>
     <ol class="steps">
@@ -870,9 +871,13 @@ async function detailSheet(id){
   let l;
   try { l = await API.rpc('listing_detail', {p_id:id}); } catch(e){ toast(e.message); return; }
   const a = ACCESS[l.access_type], v = l.viewer || {};
+  let ws = null;
+  if (S.me && l.seats_available <= 0 && !v.is_host && !v.is_member){ try { ws = await API.rpc('waitlist_status', {p_listing:l.id}); } catch(e){ ws = null; } }
   const btn = v.is_host ? `<button class="btn soft block" data-act="manage" data-id="${l.id}">This is your plan · Manage</button>`
     : v.is_member ? `<button class="btn soft block" data-act="access" data-id="${l.id}">You're in · See access</button>`
-    : l.seats_available <= 0 ? `<button class="btn block" disabled>This plan is full</button>`
+    : l.seats_available <= 0 ? (ws && ws.on_list
+        ? `<p class="tip good">You are number ${ws.position} in line${ws.notified ? '. A seat is open for you now, so join before someone else does!' : '. We will message you when a seat opens.'}</p><button class="btn line block" data-act="waitleave" data-id="${l.id}">Leave the waitlist</button>`
+        : `<button class="btn primary block" data-act="waitlist" data-id="${l.id}">This plan is full · Join the waitlist${ws && ws.waiting ? ' (' + ws.waiting + ' waiting)' : ''}</button>`)
     : `<button class="btn primary block" data-act="join" data-id="${l.id}">Join seat · ${naira(l.total_kobo)}</button>`;
   openSheet('Plan details', `
     <div class="row">${tile(l, true)}<div class="grow"><h3 style="font-size:20px">${esc(l.service)}</h3><p class="muted sm">${esc(l.plan)}</p></div>${l.savings_kobo > 0 ? `<span class="save">Save ${naira(l.savings_kobo)}</span>` : ''}</div>
@@ -1695,6 +1700,9 @@ document.addEventListener('click', async e => {
     case 'inbox': UI.subs = 'orders'; go('mysubs'); break;
     case 'avatars': avatarSheet(); break;
     case 'savings': savingsSheet(); break;
+    case 'waitlist': if (needAuth()) break; if (await run(el, () => API.rpc('waitlist_join', {p_listing:id}), 'You are on the waitlist. We will message you when a seat opens.')) detailSheet(id); break;
+    case 'waitleave': if (await run(el, () => API.rpc('waitlist_leave', {p_listing:id}), 'You left the waitlist.')) detailSheet(id); break;
+    case 'showFull': UI.withSeats = false; render(); break;
     case 'avPick': UI.av.c = v; avRedraw(); break;
     case 'avOutfit': UI.av.f = v; avRedraw(); break;
     case 'avColor': UI.av.k = +v; avRedraw(); break;
