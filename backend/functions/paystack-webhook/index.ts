@@ -8,7 +8,11 @@
 //  Deploy as "paystack-webhook". Turn OFF "Verify JWT".
 //  In Paystack: Settings -> API Keys & Webhooks -> Webhook URL =
 //    https://YOUR-PROJECT.supabase.co/functions/v1/paystack-webhook
-//  Secrets: PAYSTACK_SECRET_KEY
+//  Secrets: PAYSTACK_SECRET_KEY, and optionally FORWARD_WEBHOOK_URL.
+//  Shared business: one Paystack business can have only ONE webhook URL. Any event that is not
+//  a SplitSub payment is passed on, unchanged and with the original signature, to FORWARD_WEBHOOK_URL
+//  (the other site that uses the same Paystack business). If that site is down we answer 500 so
+//  Paystack retries; this never touches SplitSub's own payments.
 // =====================================================================
 
 const env = (k: string, d = "") => Deno.env.get(k) ?? d;
@@ -24,6 +28,7 @@ function serverHeaders(): Record<string, string> {
 }
 const SERVER = serverHeaders();
 const PAYSTACK_SECRET = env("PAYSTACK_SECRET_KEY");
+const FORWARD_URL = env("FORWARD_WEBHOOK_URL");
 const PAYSTACK_API = env("PAYSTACK_API_BASE", "https://api.paystack.co");
 
 async function hmacSha512Hex(text: string, key: string) {
@@ -49,6 +54,27 @@ async function rpc(fn: string, args: Record<string, unknown>) {
   return data;
 }
 
+async function isOurs(reference: string): Promise<boolean> {
+  if (reference.startsWith("SS-")) return true;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/payments?reference=eq.${encodeURIComponent(reference)}&select=reference&limit=1`, { headers: SERVER });
+    const rows = r.ok ? await r.json() : [];
+    return Array.isArray(rows) && rows.length > 0;
+  } catch { return false; }
+}
+async function forward(raw: string, signature: string): Promise<boolean> {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetch(FORWARD_URL, {
+        method: "POST", body: raw, signal: AbortSignal.timeout(8000),
+        headers: { "Content-Type": "application/json", "x-paystack-signature": signature },
+      });
+      if (r.ok) return true;
+    } catch { /* try again */ }
+  }
+  return false;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response("Use POST", { status: 405 });
   if (!PAYSTACK_SECRET) return new Response("Not configured", { status: 500 });
@@ -61,6 +87,10 @@ Deno.serve(async (req: Request) => {
 
   let event: { event?: string; data?: { reference?: string } } = {};
   try { event = JSON.parse(raw); } catch { return new Response("Bad JSON", { status: 400 }); }
+  const ref0 = event.data?.reference ? String(event.data.reference) : "";
+  if (FORWARD_URL && !(ref0 && await isOurs(ref0))) {
+    return (await forward(raw, signature)) ? new Response("forwarded", { status: 200 }) : new Response("forward failed", { status: 500 });
+  }
   if (event.event !== "charge.success" || !event.data?.reference) return new Response("ignored", { status: 200 });
 
   const reference = String(event.data.reference);
