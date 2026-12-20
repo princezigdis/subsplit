@@ -80,7 +80,7 @@ select t.ok('Proof saved and marked approved by the admin',
   and (select count(*) = 1 from host_proofs where listing_id = :'L1' and status = 'APPROVED' and reviewed_by = :'A'));
 select t.ok('30-day escrow agreement recorded',
   (select agreement_accepted_at is not null and agreement_text like '%30-day escrow%' from listings where id = :'L1'));
-select t.ok('Login details saved privately', (select details like '%S3cret%' from listing_access where listing_id = :'L1'));
+select t.ok('Login details saved privately (encrypted at rest)', _access_plain(:'L1') like '%S3cret%' and (select details = '' from listing_access where listing_id = :'L1'));
 select t.ok('Audit log written', (select count(*) = 1 from admin_audit_logs where action = 'ADMIN_ADD_LISTING' and entity_id = :'L1' and admin_id = :'A'));
 select t.ok('No "listing to review" alert was raised', (select count(*) = 0 from notifications where title like 'New listing to review%'));
 

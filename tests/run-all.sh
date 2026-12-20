@@ -8,7 +8,7 @@ set -u
 cd "$(dirname "$0")/.."
 P="psql -h $PGHOST -p $PGPORT -U postgres -v ON_ERROR_STOP=1 -q -X"
 build() { $P -d postgres -c "drop database if exists $1" -c "create database $1" >/dev/null 2>&1
-  for f in tests/supabase_stub.sql database/001_schema.sql database/002_storage.sql database/003_seed_services.sql database/006_orders_money.sql database/007_growth_admin.sql database/009_withdrawal_fee_tiers.sql database/010_fee_list_and_account_close.sql database/011_speed.sql database/012_balance_speed.sql database/014_admin_tools.sql database/015_manual_funding_inquiries.sql database/016_admin_add_listing.sql database/017_plans_renewals_creators.sql database/019_security_hardening.sql; do
+  for f in tests/supabase_stub.sql database/001_schema.sql database/002_storage.sql database/003_seed_services.sql database/006_orders_money.sql database/007_growth_admin.sql database/009_withdrawal_fee_tiers.sql database/010_fee_list_and_account_close.sql database/011_speed.sql database/012_balance_speed.sql database/014_admin_tools.sql database/015_manual_funding_inquiries.sql database/016_admin_add_listing.sql database/017_plans_renewals_creators.sql database/019_security_hardening.sql database/020_owner_change_codes.sql database/021_billing_paystack_proration.sql database/022_credentials_listing_flow.sql database/023_buyer_access_requests.sql database/024_messages_avatars.sql; do
     $P -d "$1" -f "$f" >/dev/null 2>&1 || { echo "LOAD FAILED: $f"; exit 1; }; done
   # The SQL suites peek at tables as a signed-in user to check results, so they get the
   # old (pre-019) read rights back. The browser tests (e2e, sf) run WITHOUT them: that proves
@@ -55,6 +55,30 @@ build h19
 psql -h $PGHOST -p $PGPORT -U postgres -d h19 -q -X -f tests/hardening_019.sql >/dev/null 2>&1
 psql -h $PGHOST -p $PGPORT -U postgres -d h19 -q -X -t -A -c "select count(*) filter (where ok) || ' passed, ' || count(*) filter (where not ok) || ' failed' from t.results"
 psql -h $PGHOST -p $PGPORT -U postgres -d h19 -q -X -t -A -c "select 'FAIL ' || name || ' ' || coalesce(detail,'') from t.results where not ok"
+
+echo; echo "== 021 Billing: service fee, proration, shortfall checkout"
+build b21 peek
+psql -h $PGHOST -p $PGPORT -U postgres -d b21 -q -X -f tests/billing_021_tests.sql >/dev/null 2>&1
+psql -h $PGHOST -p $PGPORT -U postgres -d b21 -q -X -t -A -c "select count(*) filter (where ok) || ' passed, ' || count(*) filter (where not ok) || ' failed' from t.results"
+psql -h $PGHOST -p $PGPORT -U postgres -d b21 -q -X -t -A -c "select 'FAIL ' || name || ' ' || coalesce(detail,'') from t.results where not ok"
+
+echo; echo "== 022 Credentials: encryption, host flow, visibility"
+build c22 peek
+psql -h $PGHOST -p $PGPORT -U postgres -d c22 -q -X -f tests/credentials_022_tests.sql >/dev/null 2>&1
+psql -h $PGHOST -p $PGPORT -U postgres -d c22 -q -X -t -A -c "select count(*) filter (where ok) || ' passed, ' || count(*) filter (where not ok) || ' failed' from t.results"
+psql -h $PGHOST -p $PGPORT -U postgres -d c22 -q -X -t -A -c "select 'FAIL ' || name || ' ' || coalesce(detail,'') from t.results where not ok"
+
+echo; echo "== 023 Buyer access onboarding and host requests"
+build c23 peek
+psql -h $PGHOST -p $PGPORT -U postgres -d c23 -q -X -f tests/access_023_tests.sql >/dev/null 2>&1
+psql -h $PGHOST -p $PGPORT -U postgres -d c23 -q -X -t -A -c "select count(*) filter (where ok) || ' passed, ' || count(*) filter (where not ok) || ' failed' from t.results"
+psql -h $PGHOST -p $PGPORT -U postgres -d c23 -q -X -t -A -c "select 'FAIL ' || name || ' ' || coalesce(detail,'') from t.results where not ok"
+
+echo; echo "== 024 Messages retention, inbox, avatars"
+build c24 peek
+psql -h $PGHOST -p $PGPORT -U postgres -d c24 -q -X -f tests/messages_avatars_024_tests.sql >/dev/null 2>&1
+psql -h $PGHOST -p $PGPORT -U postgres -d c24 -q -X -t -A -c "select count(*) filter (where ok) || ' passed, ' || count(*) filter (where not ok) || ' failed' from t.results"
+psql -h $PGHOST -p $PGPORT -U postgres -d c24 -q -X -t -A -c "select 'FAIL ' || name || ' ' || coalesce(detail,'') from t.results where not ok"
 
 echo; echo "== End-to-end (both apps, real SQL, real Edge Function code, fake Flutterwave)"
 build e2e

@@ -44,6 +44,7 @@ const L = sql(`with p as (select sp.id from service_plans sp join services s on 
   select id from l`);
 sql(`insert into listing_access (listing_id, details) values ('${L}', 'Email: n@x.ng Pass: S3cret')`);
 sql(`update listings set status = 'LIVE' where id = '${L}'`);
+sql(`update listings set renewal_date = null where id = '${L}'`);   // this older suite checks the full-month price (listings without a renewal date)
 const SEAT = 276300 + 20000;   // N8,500 +30% / 4 = N2,763 seat + N200 buyer fee
 
 // ---------- F1-F4 payments-init ----------
@@ -64,11 +65,11 @@ const SEAT = 276300 + 20000;   // N8,500 +30% / 4 = N2,763 seat + N200 buyer fee
     r.every(x => x.status >= 400 && !x.body.reference) && +sql(`select count(*) from payments where status = 'PENDING'`) === before, JSON.stringify(r[0].body));
 }
 { const fakeAmounts = [1, 100, 2000, 999999999, -5, 0];
-  const r = await all(N, i => init(U.access_token, { purpose: 'SEAT', listing_id: L, amount_kobo: fakeAmounts[i % fakeAmounts.length], contact: '' }));
+  const r = await all(N, i => init(U.access_token, { purpose: 'SEAT', listing_id: L, amount_kobo: fakeAmounts[i % fakeAmounts.length], contact: '', agree: '2026-12-v1' }));
   const refs = r.map(x => x.body.reference).filter(Boolean);
   const amounts = refs.length ? sql(`select string_agg(distinct amount_kobo::text, ',') from payments where reference in (${refs.map(x => `'${x}'`).join(',')})`) : '';
   check(`F4 seat payments always use the server price (N2,963), whatever the browser sends ${N}/${N}`, refs.length === N && amounts === String(SEAT), `${refs.length} refs, amounts=${amounts}`);
-  const bogus = await all(10, () => init(U.access_token, { purpose: 'SEAT', listing_id: '11111111-1111-4111-8111-111111111111' }));
+  const bogus = await all(10, () => init(U.access_token, { purpose: 'SEAT', listing_id: '11111111-1111-4111-8111-111111111111', agree: '2026-12-v1' }));
   check('F4b seat payment for a listing that does not exist refused 10/10', bogus.every(x => x.status >= 400 && !x.body.reference));
   sql(`update payments set status = 'ABANDONED' where purpose = 'SEAT' and status = 'PENDING'`);   // tidy: these were never paid
 }
@@ -119,7 +120,7 @@ check(`Setup: ${N} real top-ups started but never paid`, unpaid.filter(Boolean).
 { let okc = 0, detail = '';                                                          // 50 different users, each with an empty wallet,
   for (let i = 0; i < N; i++) {                                                       // each "pays" N100 for a N2,963 seat
     const W = await signup(`broke${i}@stress.ng`, 'Empty Wallet ' + i);
-    const ref = (await init(W.access_token, { purpose: 'SEAT', listing_id: L, contact: '' })).body.reference;
+    const ref = (await init(W.access_token, { purpose: 'SEAT', listing_id: L, contact: '', agree: '2026-12-v1' })).body.reference;
     await pay(ref); await flw(ref, { amount: 100 });
     await verify(ref); await hook(ref); await verify(ref);
     const seats = +sql(`select count(*) from memberships m join profiles p on p.id = m.buyer_id where p.email = 'broke${i}@stress.ng'`);

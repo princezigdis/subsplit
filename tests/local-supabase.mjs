@@ -15,7 +15,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = +(process.env.PORT || 8787), BASE = `http://localhost:${PORT}`;
 const PGHOST = process.env.PGHOST, PGPORT = process.env.PGPORT || '5432', PGDB = process.env.PGDATABASE || 'e2e';
-const SERVICE_KEY = 'service-role-local', PUBLISHABLE = 'publishable-local', FLW_SECRET = 'FLWSECK_TEST-local', FLW_HASH = 'hash-local';
+const SERVICE_KEY = 'service-role-local', PUBLISHABLE = 'publishable-local', FLW_SECRET = 'FLWSECK_TEST-local', FLW_HASH = 'hash-local', PS_SECRET = 'sk_test_local';
+const PAYSTACK_MODE = process.env.PAYSTACK === '1';   // PAYSTACK=1: the real functions run with a Paystack key (Paystack is used instead of the Flutterwave fallback)
 
 // ---------- Postgres ----------
 function psql(sql) {
@@ -56,6 +57,7 @@ function whoFromAuth(req) {
 // ---------- Edge Functions: load the real code with a Deno shim ----------
 const ENV = { SUPABASE_URL: BASE, SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY, FLUTTERWAVE_SECRET_KEY: FLW_SECRET, FLUTTERWAVE_WEBHOOK_HASH: FLW_HASH,
               FLUTTERWAVE_API_BASE: BASE + '/flw/v3', SITE_URL: BASE + '/',
+              ...(PAYSTACK_MODE ? { PAYSTACK_SECRET_KEY: PS_SECRET, PAYSTACK_API_BASE: BASE + '/ps' } : {}),
               // bulk messages: fake providers (see /fake/* below)
               RESEND_API_KEY: 're_local', RESEND_BASE_URL: BASE + '/fake/resend', EMAIL_FROM: 'SplitSub <hello@splitsub.app>',
               TERMII_API_KEY: 'tm_local', TERMII_SENDER_ID: 'SplitSub', TERMII_BASE_URL: BASE + '/fake/termii',
@@ -63,13 +65,14 @@ const ENV = { SUPABASE_URL: BASE, SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY, FLUTTE
               BULK_GAP_MS: '0' };
 const FUNCS = {};
 globalThis.Deno = { env: { get: k => ENV[k] }, serve: h => { FUNCS.__last = h; } };
-for (const name of ['payments-init', 'payments-verify', 'flutterwave-webhook', 'admin-delete-user', 'bulk-send']) {
+for (const name of ['payments-init', 'payments-verify', 'flutterwave-webhook', 'paystack-webhook', 'admin-delete-user', 'bulk-send']) {
   await import(pathToFileURL(path.join(ROOT, 'backend/functions', name, 'index.ts')).href);
   FUNCS[name] = FUNCS.__last;
 }
 
 // ---------- fake Paystack ----------
 const FLW = {};  // tx_ref -> tx
+const PS = {};   // reference -> Paystack transaction
 const UNCONFIRMED = new Set(), RESENDS = [], SENT = [];
 const storageFiles = {};
 
@@ -150,6 +153,13 @@ http.createServer(async (req, res) => {
     }
 
     // ----- Database functions (PostgREST /rpc) -----
+    // tiny table read used by payments-verify (service role only): /rest/v1/payments?reference=eq.X&select=provider
+    if (p === '/rest/v1/payments' && req.method === 'GET') {
+      if (whoFromAuth(req).role !== 'service_role') return send(res, 401, { message: 'service role only' });
+      const ref = (url.searchParams.get('reference') || '').replace(/^eq\./, '');
+      const r = await psql(`select coalesce(json_agg(t), '[]') from (select provider from payments where reference = ${q(ref)}) t`);
+      return send(res, 200, r.ok ? r.out : '[]');
+    }
     if (p.startsWith('/rest/v1/rpc/')) {
       const fn = p.split('/').pop(), w = whoFromAuth(req);
       if (w.role === 'invalid') return send(res, 401, { code: 'PGRST301', message: 'JWT expired' });
@@ -216,6 +226,45 @@ http.createServer(async (req, res) => {
     // GitHub Pages serves 404.html for unknown paths (creator links like /kemi)
     if (req.method === 'GET' && /^\/[A-Za-z0-9]{3,12}\/?$/.test(p)) return send(res, 404, fs.readFileSync(path.join(ROOT, 'frontend/404.html')));
 
+    // ----- Fake Paystack (real Paystack API shapes: amounts in KOBO) -----
+    if (p === '/ps/transaction/initialize' && req.method === 'POST') {
+      if (req.headers.authorization !== 'Bearer ' + PS_SECRET) return send(res, 401, { status: false, message: 'Invalid key' });
+      const b = json();
+      if (PS[b.reference]) return send(res, 400, { status: false, message: 'Duplicate Transaction Reference' });
+      PS[b.reference] = { ...b, status: 'pending', id: Math.floor(Math.random() * 1e9) };
+      return send(res, 200, { status: true, message: 'Authorization URL created', data: { authorization_url: `${BASE}/ps/checkout/${b.reference}`, access_code: 'ac_' + b.reference, reference: b.reference } });
+    }
+    if ((m = p.match(/^\/ps\/checkout\/(.+)$/))) {
+      const t = PS[m[1]]; if (!t) return send(res, 404, 'Unknown');
+      return send(res, 200, `<!doctype html><meta name="viewport" content="width=device-width"><body style="font:16px system-ui;padding:24px;background:#0ba4db;color:#fff">
+        <h2>Paystack (TEST)</h2><p>${t.email}</p><p style="font-size:28px"><b>NGN ${(t.amount / 100).toLocaleString()}</b></p>
+        <a id="pay" href="/ps/pay/${m[1]}?ok=1" style="display:block;background:#011b33;color:#fff;padding:14px;border-radius:8px;text-align:center;font-weight:700;text-decoration:none">Pay</a>
+        <p><a id="cancel" href="/ps/pay/${m[1]}?ok=0" style="color:#fff">Cancel payment</a></p>`);
+    }
+    if ((m = p.match(/^\/ps\/pay\/(.+)$/))) {
+      const t = PS[m[1]]; const ok = url.searchParams.get('ok') === '1'; t.status = ok ? 'success' : 'abandoned';
+      const cb = new URL(t.callback_url); cb.searchParams.set('trxref', m[1]); cb.searchParams.set('reference', m[1]);
+      return send(res, 302, '', { Location: cb.toString() });
+    }
+    if ((m = p.match(/^\/ps\/transaction\/verify\/(.+)$/))) {
+      if (req.headers.authorization !== 'Bearer ' + PS_SECRET) return send(res, 401, { status: false, message: 'Invalid key' });
+      const t = PS[decodeURIComponent(m[1])];
+      if (!t) return send(res, 404, { status: false, message: 'Transaction reference not found' });
+      return send(res, 200, { status: true, message: 'Verification successful', data: { id: t.id, reference: t.reference, status: t.status === 'pending' ? 'abandoned' : t.status,
+        amount: t.amount, currency: t.currency ?? 'NGN', channel: 'card', gateway_response: t.status === 'success' ? 'Successful' : 'The transaction was not completed', metadata: t.metadata } });
+    }
+    // test helper: change what the fake Paystack reports (under-payment, wrong currency, failed ...)
+    if ((m = p.match(/^\/test\/ps\/(.+)$/)) && req.method === 'POST') {
+      const t = PS[m[1]]; if (!t) return send(res, 404, { message: 'unknown transaction' });
+      Object.assign(t, json()); return send(res, 200, { ok: true });
+    }
+    // test helper: fire a signed Paystack webhook (HMAC SHA-512 of the raw body) at the real webhook function
+    if ((m = p.match(/^\/test\/ps-webhook\/(.+)$/))) {
+      const raw = JSON.stringify({ event: url.searchParams.get('event') || 'charge.success', data: { reference: m[1], status: 'success', amount: 999999999, currency: 'NGN' } });
+      const sig = url.searchParams.get('bad') ? 'deadbeef' : crypto.createHmac('sha512', PS_SECRET).update(raw).digest('hex');
+      const r = await FUNCS['paystack-webhook'](new Request(BASE + '/functions/v1/paystack-webhook', { method: 'POST', headers: { 'x-paystack-signature': url.searchParams.get('nosig') ? '' : sig }, body: raw }));
+      return send(res, r.status, await r.text(), { 'Content-Type': 'text/plain' });
+    }
     // ----- Fake Flutterwave -----
     if (p === '/flw/v3/payments') {
       if (req.headers.authorization !== 'Bearer ' + FLW_SECRET) return send(res, 401, { status: 'error', message: 'Invalid key' });

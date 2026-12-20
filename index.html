@@ -404,6 +404,8 @@ async function loadAll(){
   const [cat, list] = await pub;
   S.catalog = cat; S.listings = list;
   const m = mine ? await mine : null;
+  S.arCount = 0;
+  if (m && m[2] && m[2].length){ try { S.arCount = await API.rpc('host_pending_access_count'); } catch(e){ S.arCount = 0; } }
   if (m){ [S.me, S.subs, S.hosting, S.wallet, S.notes, S.orders, S.requests, S.refs, S.creator] = m; }
   else { S.me = null; S.subs = []; S.hosting = []; S.wallet = null; S.notes = []; S.orders = []; S.requests = []; S.refs = null; S.creator = null; }
 }
@@ -413,10 +415,35 @@ async function refresh(){
 }
 
 /* ---------- top, nav ---------- */
+
+/* ---------- preset avatars (original SVGs, no uploads) ---------- */
+const AVATARS = {
+  av01:['#6D5DFC','#fff','smile'], av02:['#F97316','#fff','cool'], av03:['#10B981','#fff','wink'], av04:['#EC4899','#fff','smile'],
+  av05:['#0EA5E9','#fff','cool'], av06:['#EAB308','#3b2f00','wink'], av07:['#8B5CF6','#fff','smile'], av08:['#EF4444','#fff','cool'],
+  av09:['#14B8A6','#fff','wink'], av10:['#1F2937','#fff','smile'], av11:['#84CC16','#1a2e05','cool'], av12:['#F43F5E','#fff','wink']
+};
+function avatarSVG(id){
+  const a = AVATARS[id]; if (!a) return '';
+  const [bg, fg, kind] = a;
+  const eyes = kind === 'cool' ? `<rect x="22" y="30" width="20" height="7" rx="3.5" fill="${fg}"/><rect x="58" y="30" width="20" height="7" rx="3.5" fill="${fg}"/>`
+    : kind === 'wink' ? `<circle cx="32" cy="34" r="5" fill="${fg}"/><path d="M55 35q8-7 16 0" stroke="${fg}" stroke-width="4" fill="none" stroke-linecap="round"/>`
+    : `<circle cx="32" cy="34" r="5" fill="${fg}"/><circle cx="68" cy="34" r="5" fill="${fg}"/>`;
+  return `<svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true"><rect width="100" height="100" fill="${bg}"/>${eyes}<path d="M30 62q20 20 40 0" stroke="${fg}" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
+}
+function avatarHTML(id, name, cls){
+  return AVATARS[id] ? `<span class="avatar ${cls || ''}" style="overflow:hidden;padding:0">${avatarSVG(id)}</span>` : `<span class="avatar ${cls || ''}">${esc(initials(name))}</span>`;
+}
+function avatarSheet(){
+  const cur = S.me.profile.avatar_id;
+  openSheet('Choose your avatar', `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">${Object.keys(AVATARS).map(k => `<button type="button" data-act="setAvatar" data-v="${k}" aria-pressed="${k === cur}" aria-label="Avatar ${k.slice(2)}" style="border:3px solid ${k === cur ? 'var(--brand,#6d5dfc)' : 'transparent'};border-radius:50%;padding:0;background:none;aspect-ratio:1;overflow:hidden">${avatarSVG(k)}</button>`).join('')}</div>`);
+}
+
 function topBar(){
   const unread = S.me ? S.me.unread : 0;
+  const chats = S.me ? (S.me.unread_chats || 0) : 0;
   const right = S.me
-    ? `<button class="icon-btn" data-act="notes" aria-label="Notifications">${ic('bell')}${unread ? `<span class="dotn">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
+    ? `<button class="icon-btn" data-act="inbox" aria-label="Messages">${ic('chat')}${chats ? `<span class="dotn">${chats > 9 ? '9+' : chats}</span>` : ''}</button>
+       <button class="icon-btn" data-act="notes" aria-label="Notifications">${ic('bell')}${unread ? `<span class="dotn">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
        <button class="icon-btn" data-act="help" aria-label="Help">${ic('help')}</button>`
     : `<button class="icon-btn" data-act="help" aria-label="Help">${ic('help')}</button><button class="btn primary sm" data-act="auth">Sign in</button>`;
   return `<header class="top"><div class="top-in">
@@ -604,7 +631,7 @@ function viewMySubs(){
   const tabs = [['active','Active',current.length],['expiring','Expiring soon',expiring.length],['past','Past',past.length],['orders','Orders & chats',S.orders.length],['hosting','Shared by me',S.hosting.length]];
   const list = {active:current, expiring, past}[UI.subs];
   const body = UI.subs === 'orders' ? ordersHTML() : UI.subs === 'hosting'
-    ? (S.hosting.length ? `<div class="list">${S.hosting.map(hostCard).join('')}</div>` : `<div class="empty"><b>Earn from your empty seats</b><span>Share a family or team plan you already pay for. SplitSub sets fair prices for you.</span><button class="btn soft sm" data-act="create">Share a subscription</button></div>`)
+    ? (S.hosting.length ? `<button class="btn ${S.arCount ? 'primary' : 'line'} block" data-act="accessReqs" style="margin-bottom:10px">${ic('key')} Access requests${S.arCount ? ` · ${S.arCount} pending` : ''}</button><div class="list">${S.hosting.map(hostCard).join('')}</div>` : `<div class="empty"><b>Earn from your empty seats</b><span>Share a family or team plan you already pay for. SplitSub sets fair prices for you.</span><button class="btn soft sm" data-act="create">Share a subscription</button></div>`)
     : (list.length ? `<div class="list">${list.map(subCard).join('')}</div>` : `<div class="empty"><b>${UI.subs === 'past' ? 'No past subscriptions' : UI.subs === 'expiring' ? 'Nothing ending soon' : "You haven't joined a plan yet"}</b>${UI.subs === 'active' ? `<button class="btn soft sm" data-act="tab" data-v="explore">Find a seat</button>` : ''}</div>`);
   return `
   <div class="ptitle"><h1>My Subs</h1><button class="btn primary sm" data-act="create">${ic('plus')} Share</button></div>
@@ -669,7 +696,7 @@ function viewAccount(){
   const p = S.me.profile;
   return `
   <div class="ptitle"><h1>Account</h1></div>
-  <div class="row"><span class="avatar">${esc(initials(p.full_name))}</span><div class="grow"><h3 style="font-size:19px">${esc(p.full_name || 'Your name')}</h3><p class="muted sm">@${esc(p.username)} · ${esc(p.email)}</p></div>${p.verified_host ? `<span class="pill brand">Verified host</span>` : ''}</div>
+  <div class="row"><button type="button" data-act="avatars" aria-label="Change avatar" style="background:none;border:0;padding:0">${avatarHTML(p.avatar_id, p.full_name)}</button><div class="grow"><h3 style="font-size:19px">${esc(p.full_name || 'Your name')}</h3><p class="muted sm">@${esc(p.username)} · ${esc(p.email)}</p></div>${p.verified_host ? `<span class="pill brand">Verified host</span>` : ''}</div>
   <div class="menu">
     <button data-act="create">${ic('plus')}<span class="grow">Share a subscription</span></button>
     <button data-act="hosting">${ic('layers')}<span class="grow">Plans I share</span><span class="muted sm">${S.hosting.length}</span></button>
@@ -760,6 +787,12 @@ async function confirmSheet(id){
   if (v.is_host){ toast('This is your own plan.'); return; }
   if (v.is_member){ toast('You already have a seat in this plan.'); return; }
   if (l.seats_available <= 0){ toast('Sorry, this plan is full.'); return; }
+  /* Listings with a shared renewal date use prorated billing; older listings keep the length + start-date checkout below. */
+  if (l.renewal_date){
+    let q; try { q = await API.rpc('join_quote', {p_listing:id, p_include_next:false}); } catch(e){ toast(e.message); return; }
+    if (q.ok){ return proratedSheet(l, q); }
+    if (q.reason === 'PAST' || q.reason === 'RENEWS_TODAY'){ toast(q.message || 'This plan renews today, so it is not open for new members right now. Please check back after the renewal.'); return; }
+  }
   const lens = (l.allowed_months || [1]).slice().sort((x, y) => x - y);
   J = {l, wallet:v.wallet_kobo || 0, months:lens[0], start:lagosToday()};
   const contact = needsContact(l.access_type)
@@ -797,18 +830,83 @@ function jSync(){
         : `<p class="tip warn">Adding money is paused right now. Please message support and we will help you.</p><button class="btn line block" data-act="tickets">${ic('chat')} Message support</button>`;
 }
 
+
+/* ---- Prorated checkout: pay for the days left in this cycle (+ optionally next month) ---- */
+let PJ = null;
+function proratedSheet(l, q){
+  const a = ACCESS[l.access_type];
+  PJ = {l, q, next:false, agree:false};
+  const contact = needsContact(l.access_type)
+    ? `<div class="field"><label for="j-contact">${a.ask}</label><input id="j-contact" ${l.access_type === 'DATA' ? 'inputmode="tel" placeholder="0803 123 4567"' : 'type="email" inputmode="email" placeholder="you@gmail.com"'} value="${esc(l.access_type === 'DATA' ? S.me.profile.phone : S.me.profile.email)}"><small>Only the host sees this, to give you access.</small></div>` : '';
+  openSheet('Confirm your seat', `
+    <div class="row">${tile(l)}<div class="grow"><h3>${esc(l.service)}</h3><p class="muted sm">${esc(l.plan)} · @${esc(l.host_username)}${l.host_verified ? ' ✓' : ''} · ${a.label} · ${l.seats_available} of ${l.seats_total} available seats</p></div></div>
+    <div class="kv" id="p-sum"></div>
+    <label class="check" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="p-next" data-act="pnext"><span><b>Also pay for next month</b><br><small class="muted" id="p-nextnote"></small></span></label>
+    ${contact}
+    <div class="tip" id="p-agree-box"><label class="check" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="p-agree" data-act="pagree"><span class="xs" id="p-agree-text"></span></label></div>
+    <div id="p-pay" style="display:grid;gap:10px"></div>
+    <p class="muted xs" style="text-align:center">Your seat is held from today until the plan's renewal date. The host is paid after the 30-day protection period.</p>`);
+  $('#p-agree-text').textContent = q.agreement_text || 'I understand that this is a third-party subscription shared by the host, and that SplitSub is not affiliated with, endorsed by or sponsored by the service provider.';
+  pSync();
+}
+async function pRequote(){
+  try { PJ.q = await API.rpc('join_quote', {p_listing:PJ.l.id, p_include_next:PJ.next}); } catch(e){ toast(e.message); return; }
+  pSync();
+}
+function pSync(){
+  if (!PJ || !$('#p-sum')) return;
+  const q = PJ.q, l = PJ.l;
+  $('#p-nextnote').textContent = `Adds ${naira(q.next_month_kobo)} so your seat continues without a break.`;
+  const cyc = ({MONTHLY:'Monthly', QUARTERLY:'Every 3 months', YEARLY:'Yearly'})[q.billing_cycle] || 'Monthly';
+  $('#p-sum').innerHTML = `<div><span>Seat price</span><b class="num">${naira(q.seat_kobo)}${per(l.duration_days)}</b></div>
+    <div><span>This cycle (${q.days_left} day${q.days_left === 1 ? '' : 's'} left)</span><b class="num">${naira(q.this_cycle_kobo)}</b></div>
+    ${PJ.next ? `<div><span>Next month</span><b class="num">${naira(q.next_month_kobo)}</b></div>` : ''}
+    <div><span>Service fee</span><b class="num">${naira(q.fee_kobo)}</b></div>
+    <div><span>Billing Cycle</span><b>${cyc}</b></div>
+    <div><span>Next Billing Date</span><b>${fmtDate(new Date(q.next_billing_date))}</b></div>
+    <div class="total"><span>Total to pay</span><b class="num">${naira(q.total_kobo)}</b></div>`;
+  const total = q.total_kobo, short = q.shortfall_kobo, s = settings(), ok = PJ.agree, dis = ok ? '' : ' disabled';
+  let h;
+  if (q.wallet_covers){
+    h = `<button class="btn primary block" data-act="pWallet" data-id="${l.id}"${dis}>Proceed to payment · ${naira(total)}</button><p class="muted xs" style="text-align:center">Paid from your wallet (${naira(q.wallet_kobo)})</p>`;
+  } else if (cardOn()){
+    h = `<div class="info"><div>${ic('wallet')}<span class="grow"><b>Your wallet balance is not enough</b><span>Available ${naira(q.wallet_kobo)} · Required ${naira(total)} · Shortfall ${naira(short)}</span></span></div></div>
+      ${q.wallet_kobo > 0 ? `<button class="btn primary block" data-act="pCard" data-id="${l.id}" data-v="1"${dis}>Pay shortfall only · ${naira(short)}</button><button class="btn line block" data-act="pCard" data-id="${l.id}" data-v="0"${dis}>Pay full amount · ${naira(total)}</button>` : `<button class="btn primary block" data-act="pCard" data-id="${l.id}" data-v="0"${dis}>Proceed to payment · ${naira(total)}</button>`}
+      <p class="muted xs" style="text-align:center">You'll pay securely online: card, bank transfer or USSD. ${q.wallet_kobo > 0 ? 'Paying the shortfall uses your wallet for the rest.' : ''}</p>`;
+  } else if (s.manual_funding){
+    h = `<p class="tip warn">Card payments are paused right now. Add ${naira(short)} to your wallet by bank transfer, then come back to join.</p><button class="btn primary block" data-act="fundNeed" data-v="${short}">${ic('wallet')} Add ${naira(short)} by bank transfer</button>`;
+  } else {
+    h = `<p class="tip warn">Adding money is paused right now. Please message support and we will help you.</p><button class="btn line block" data-act="tickets">${ic('chat')} Message support</button>`;
+  }
+  $('#p-pay').innerHTML = h + (ok ? '' : '<p class="muted xs" style="text-align:center">Tick the box above to continue.</p>');
+}
+
 async function accessSheet(lid){
   let a;
   try { a = await API.rpc('get_access', {p_listing:lid}); } catch(e){ toast(e.message); return; }
-  const t = ACCESS[a.access_type];
-  const waiting = a.access_type !== 'LOGIN' && a.access_status !== 'SENT';
-  openSheet('Your access', `
-    ${a.access_type === 'LOGIN'
-      ? `<div class="secret" id="secret">${esc(a.details) || 'The host has not added the login yet. Please message support.'}</div>${a.details ? `<button class="btn soft" data-act="copy" data-v="${esc(a.details)}">${ic('copy')} Copy details</button>` : ''}`
-      : `<div class="info"><div>${ic(t.icon)}<span class="grow"><b>${waiting ? 'Waiting for the host' : 'Access sent'}</b><span>${waiting ? 'The host will send your ' + t.label.toLowerCase() + ' to ' : 'The host sent it to '}<b style="display:inline;color:var(--ink)">${esc(a.contact)}</b>.</span></span></div></div>
-         ${a.details ? `<div class="secret">${esc(a.details)}</div>` : ''}`}
-    ${a.customer_instructions ? `<p class="tip">${esc(a.customer_instructions)}</p>` : ''}
-    <button class="btn primary block" data-act="close">Got it</button>`);
+  const t = ACCESS[a.access_type], isLogin = a.access_type === 'LOGIN', mid = a.membership_id;
+  const sent = a.access_status === 'SENT';
+  const needMail = !isLogin && a.access_type !== 'DATA' && a.access_type !== 'OTHER';
+  const dates = a.ends_at ? `<div class="kv"><div><span>Plan</span><b>${esc(a.service || '')} ${esc(a.plan || '')}</b></div>${a.host ? `<div><span>Host</span><b>@${esc(a.host)}</b></div>` : ''}
+    <div><span>Started</span><b>${fmtDate(a.starts_at)}</b></div><div><span>Paid until</span><b>${fmtDate(a.ends_at)}</b></div>
+    ${a.renewal_date ? `<div><span>Next renewal</span><b>${fmtDate(a.renewal_date)}</b></div>` : ''}</div>` : '';
+  let step = '';
+  if (isLogin){
+    step = `<div class="secret" id="secret">${esc(a.details) || 'The host has not added the login yet. Please message support.'}</div>${a.details ? `<button class="btn soft" data-act="copy" data-v="${esc(a.details)}">${ic('copy')} Copy details</button>` : ''}
+      ${mid ? `<button class="btn line block" data-act="reqOtp" data-id="${mid}">Request OTP from host</button><p class="muted xs">If the service asks for a code, tap this and your host is told right away.</p>` : ''}`;
+  } else if (needMail && mid){
+    step = `<div class="info"><div>${ic(t.icon)}<span class="grow"><b>${sent ? 'Invite sent' : 'Send your email to the host'}</b><span>${sent ? 'The host sent it to ' : 'Use the email of your own ' + esc(a.service || 'account') + ' account. The host will add it.'} ${sent ? `<b style="display:inline;color:var(--ink)">${esc(a.contact)}</b>.` : ''}</span></span></div></div>
+      <form class="form" id="f-invite" data-id="${mid}" novalidate><div class="field"><label for="iv-email">${esc(t.ask)}</label><input id="iv-email" type="email" inputmode="email" value="${esc(a.contact || S.me.profile.email || '')}"></div>
+      <button class="btn ${sent ? 'line' : 'primary'} block" type="submit">${sent ? 'Send my email again' : 'Send email to host'}</button></form>`;
+  } else {
+    step = `<div class="info"><div>${ic(t.icon)}<span class="grow"><b>${sent ? 'Access sent' : 'Waiting for the host'}</b><span>${sent ? 'The host sent it to ' : 'The host will send your ' + t.label.toLowerCase() + ' to '}<b style="display:inline;color:var(--ink)">${esc(a.contact)}</b>.</span></span></div></div>${a.details ? `<div class="secret">${esc(a.details)}</div>` : ''}`;
+  }
+  const confirm = mid && !a.access_confirm ? `<div class="tip"><b>Do you have access now?</b><div class="two" style="margin-top:8px"><button class="btn primary" data-act="confirmAccess" data-id="${mid}" data-v="1">Yes, I have access</button><button class="btn line" data-act="confirmAccess" data-id="${mid}" data-v="0">Not yet</button></div></div>`
+    : a.access_confirm === 'YES' ? `<p class="sm" style="color:var(--good)">${ic('check')} You confirmed your access.</p>`
+    : a.access_confirm === 'NOT_YET' ? `<p class="tip warn">The host knows you do not have access yet. You can message them below.</p><button class="btn primary block" data-act="confirmAccess" data-id="${mid}" data-v="1">I have access now</button>` : '';
+  openSheet('Your access', `${step}${a.customer_instructions ? `<p class="tip">${esc(a.customer_instructions)}</p>` : ''}${confirm}${dates}
+    ${mid ? `<button class="btn line block" data-act="chat" data-id="${mid}">${ic('chat')} Message the host</button>` : ''}
+    <button class="btn primary block" data-act="close">Done</button>`);
 }
 
 function reportSheet(mid, fromChat){
@@ -825,7 +923,7 @@ function stopChat(){ if (CHAT.timer){ clearInterval(CHAT.timer); CHAT.timer = nu
 function msgHTML(m){
   const cls = m.role === 'SYSTEM' ? 'sys' : m.role === 'ADMIN' ? 'them adm' : m.mine ? 'me' : 'them';
   const who = m.role === 'SYSTEM' || m.mine ? '' : `<b>${m.role === 'ADMIN' ? 'SplitSub support' : '@' + esc(m.sender)} <span class="xs muted">(${m.role.toLowerCase()})</span></b>\n`;
-  return `<div class="msg ${cls}">${who}${esc(m.body)}<br><span class="xs muted">${fmtDT(m.created_at)}</span></div>`;
+  return `<div class="msg ${cls}">${who}${AVATARS[m.avatar_id] && cls !== 'sys' && !m.mine ? `<span style="float:left;width:22px;height:22px;border-radius:50%;overflow:hidden;margin:0 6px 2px 0">${avatarSVG(m.avatar_id)}</span>` : ''}${esc(m.body)}<br><span class="xs muted">${fmtDT(m.created_at)}</span></div>`;
 }
 async function chatSheet(mid, keepScroll){
   if (needAuth()) return;
@@ -957,44 +1055,64 @@ function requestsSheet(){
     ${S.requests.length ? `<div class="rows-list">${S.requests.map(r => `<div><span class="grow"><b class="sm">${esc(r.service_name)}</b><br><span class="muted xs">${fmtDate(r.created_at)}${r.note ? ' · ' + esc(r.note) : ''}</span></span>${st[r.status]}</div>`).join('')}</div>` : '<p class="muted sm">You have not asked for anything yet.</p>'}`);
 }
 
+/* ---------- host: access requests (pending first, then completed) ---------- */
+async function accessReqSheet(){
+  let rows;
+  try { rows = await API.rpc('host_access_requests'); } catch(e){ toast(e.message); return; }
+  const label = {INVITE:'Add this email', OTP:'Needs a code (OTP)', NOT_YET:'Cannot access yet'};
+  const pend = rows.filter(r => r.status === 'PENDING'), done = rows.filter(r => r.status !== 'PENDING');
+  const card = r => `<div class="card"><div class="row"><div class="grow"><b>@${esc(r.buyer)}</b> · ${esc(r.service)} ${esc(r.plan)}<br><span class="muted xs">${esc(label[r.kind] || r.kind)}${r.detail ? ': ' + esc(r.detail) : ''} · ${fmtDT(r.created_at)}</span></div></div>
+    <div class="two">${r.detail && r.kind === 'INVITE' ? `<button class="btn line sm" data-act="copy" data-v="${esc(r.detail)}">${ic('copy')} Copy email</button>` : ''}<button class="btn soft sm" data-act="chat" data-id="${r.membership_id}">${ic('chat')} Chat</button>
+    ${r.status === 'PENDING' ? `<button class="btn primary sm" data-act="doneReq" data-id="${r.id}">Mark done</button>` : '<span class="pill neutral">Done</span>'}</div></div>`;
+  openSheet('Access requests', `${pend.length ? `<h3 class="sm">Pending (${pend.length})</h3><div class="list">${pend.map(card).join('')}</div>` : '<p class="muted sm">No one is waiting for you. 🎉</p>'}
+    ${done.length ? `<h3 class="sm" style="margin-top:14px">Completed</h3><div class="list">${done.map(card).join('')}</div>` : ''}`);
+}
+
 /* ---------- host: share a subscription ---------- */
-const H = {service:null, plan:null, markup:null, seats:null};
+const H = {service:null, plan:null, markup:null, seats:null, step:1, renewal:'', pub:true, access:'', note:''};
 let PENDING_REF = '';
 function createSheet(){
   if (needAuth()) return;
   const services = S.catalog.services;
   if (!services.length){ toast('No services are open for sharing yet.'); return; }
   H.service = H.service && services.find(s => s.id === H.service) ? H.service : null;
+  H.step = 1; H.renewal = ''; H.pub = true; H.access = ''; H.note = '';
   renderCreate();
 }
+function hSave(){ const g = id => { const e = $('#' + id); return e ? e.value : null; };
+  const a = g('h-access'), n = g('h-note'), r = g('h-renew'); if (a !== null) H.access = a; if (n !== null) H.note = n; if (r !== null) H.renewal = r;
+  const pb = $('#h-public'); if (pb) H.pub = pb.checked; }
 function renderCreate(){
   const services = S.catalog.services, fee = (S.catalog.fee_bps || 1000) / 100;
   const s = services.find(x => x.id === H.service);
   const p = s ? (s.plans.find(x => x.id === H.plan) || s.plans[0]) : null;
   if (p && H.plan !== p.id){ H.plan = p.id; H.markup = p.max_markup_pct; H.seats = p.max_seats; }
-  let body = `<div class="stepno"><i>1</i> Choose the service</div>
-    <div class="svc-grid">${services.map(x => `<button type="button" data-act="hsvc" data-id="${x.id}" aria-pressed="${x.id === H.service}">${tile(x)}${esc(x.name)}</button>`).join('')}</div>`;
-  if (s && p){
+  if (!p) H.step = 1;
+  const dots = `<div class="stepbar" aria-label="Step ${H.step} of 3" style="display:flex;gap:6px;margin:4px 0 12px">${[1, 2, 3].map(n => `<i style="flex:1;height:5px;border-radius:5px;background:${n <= H.step ? 'var(--brand, #6d5dfc)' : 'var(--line, #e5e5ee)'}"></i>`).join('')}</div><p class="muted xs">Step ${H.step} of 3 · ${['Create subscription', 'Price and seats', 'Set up access'][H.step - 1]}</p>`;
+  let body = '';
+  if (H.step === 1){
+    body = `<div class="field"><label>Subscription</label>
+      <button type="button" class="btn line block" data-act="hpick" style="justify-content:space-between;text-align:left">${s ? `<span class="row" style="gap:10px">${tile(s)}<b>${esc(s.name)}</b></span>` : '<span>Choose a subscription</span>'}<span>${ic('down') || '▾'}</span></button></div>`;
+    if (s && p){
+      const a = ACCESS[p.access_type];
+      body += `${s.plans.length > 1 ? `<div class="field"><label for="h-plan">Plan</label><select id="h-plan">${s.plans.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+      <div class="kv">
+        <div><span>Normal price</span><b class="num">${naira(p.normal_kobo)}</b></div>
+        <div><span>Seat limit</span><b>${p.max_seats} seats · set by SplitSub</b></div>
+        <div><span>Access type</span><b>${a.label}</b></div>
+        <div><span>Period</span><b>${p.duration_days} days</b></div>
+      </div>
+      ${s.sharing_rules ? `<p class="tip">${esc(s.sharing_rules)}</p>` : ''}
+      <button class="btn primary block" data-act="hstep" data-v="2">Continue</button>`;
+    }
+  } else if (H.step === 2){
     const markups = []; for (let m = p.min_markup_pct; m <= p.max_markup_pct; m += 5) markups.push(m);
     if (!markups.includes(p.max_markup_pct)) markups.push(p.max_markup_pct);
     const locked = p.min_markup_pct === p.max_markup_pct;
     const seat = seatPrice(p.normal_kobo, p.max_seats, H.markup), total = Math.round(p.normal_kobo * (100 + H.markup) / 100), feeK = Math.round(seat * fee / 100);
-    const a = ACCESS[p.access_type];
-    body += `
-    ${s.plans.length > 1 ? `<div class="field"><label for="h-plan">Plan</label><select id="h-plan">${s.plans.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}
-    <div class="stepno"><i>2</i> SplitSub's rules for ${esc(s.name)} ${esc(p.name)}</div>
-    <div class="kv">
-      <div><span>Normal price</span><b class="num">${naira(p.normal_kobo)}</b></div>
-      <div><span>Seat limit</span><b>${p.max_seats} seats · set by SplitSub</b></div>
-      <div><span>Allowed markup</span><b>${locked ? p.min_markup_pct + '% (fixed)' : p.min_markup_pct + '% to ' + p.max_markup_pct + '%'}</b></div>
-      <div><span>Access</span><b>${a.label}</b></div>
-      <div><span>Period</span><b>${p.duration_days} days</b></div>
-    </div>
-    ${s.sharing_rules ? `<p class="tip">${esc(s.sharing_rules)}</p>` : ''}
-    <div class="stepno"><i>3</i> Your markup and seats</div>
-    ${locked ? `<p class="sm">Platform markup: <b>${p.min_markup_pct}%</b></p>` : `<div class="chips">${markups.map(m => `<button type="button" class="chip" data-act="hmark" data-v="${m}" aria-pressed="${m === H.markup}">${m}%</button>`).join('')}</div>`}
+    body = `<h3 style="margin:0 0 6px">${esc(s.name)} ${esc(p.name)}</h3>
+    ${locked ? `<p class="sm">Platform markup: <b>${p.min_markup_pct}%</b></p>` : `<div class="field"><span class="lbl2">Your markup</span><div class="chips">${markups.map(m => `<button type="button" class="chip" data-act="hmark" data-v="${m}" aria-pressed="${m === H.markup}">${m}%</button>`).join('')}</div></div>`}
     <div class="field"><label for="h-seats">Seats you will sell</label><select id="h-seats">${Array.from({length:p.max_seats}, (_, i) => i + 1).map(n => `<option ${n === H.seats ? 'selected' : ''}>${n}</option>`).join('')}</select><small>SplitSub allows up to ${p.max_seats}. The seat price stays the same whatever you choose.</small></div>
-    <div class="stepno"><i>4</i> What you earn</div>
     <div class="kv">
       <div><span>Normal price</span><b class="num">${naira(p.normal_kobo)}</b></div>
       <div><span>Your markup ${H.markup}%</span><b class="num">${naira(total - p.normal_kobo)}</b></div>
@@ -1005,21 +1123,30 @@ function renderCreate(){
       <div><span>If all ${H.seats} seats are paid</span><b class="num">${naira((seat - feeK) * H.seats)}</b></div>
     </div>
     <p class="muted xs">Final prices are calculated by SplitSub. Your share becomes available to withdraw when each member's ${p.duration_days}-day period ends.</p>
-    <form class="form" id="f-create" novalidate>
-      <div class="stepno"><i>5</i> Access and proof</div>
+    <div class="two"><button class="btn line" data-act="hstep" data-v="1">Back</button><button class="btn primary" data-act="hstep" data-v="3">Continue</button></div>`;
+  } else {
+    const a = ACCESS[p.access_type], isLogin = p.access_type === 'LOGIN';
+    const minD = lagosPlus(1), maxD = lagosPlus(Math.min(p.duration_days || 30, 366));
+    body = `<form class="form" id="f-create" novalidate>
       ${p.host_instructions ? `<p class="tip">${esc(p.host_instructions)}</p>` : ''}
-      <div class="field"><label for="h-access">${p.access_type === 'LOGIN' ? 'Login details for members' : 'Instructions for members (optional)'}</label>
-        <textarea id="h-access" placeholder="${p.access_type === 'LOGIN' ? 'Email: …\nPassword: …\nUse only the profile with your name.' : 'e.g. I send invites within 2 hours of payment.'}"></textarea>
-        <small>Only members who have paid can see this. Never shown on Explore.</small></div>
-      <div class="field"><label for="h-note">Note on your listing (optional)</label><input id="h-note" maxlength="300" placeholder="e.g. Please don't change the PIN"></div>
+      <div class="field"><label for="h-renew">Next Renewal Date</label><input id="h-renew" type="date" min="${minD}" max="${maxD}" value="${esc(H.renewal)}"><small>The day your own subscription renews. Members are billed from today until this date, so everyone shares one billing date.</small></div>
+      <div class="field"><label for="h-access">${isLogin ? 'Login details for members' : 'Instructions for members (optional)'}</label>
+        ${isLogin ? `<textarea id="h-access" autocomplete="off" spellcheck="false" placeholder="Email: …\nPassword: …\nUse only the profile with your name." style="-webkit-text-security:disc">${esc(H.access)}</textarea><button type="button" class="btn line sm" data-act="hreveal">${ic('eye') || ''} Show / hide</button>` : `<textarea id="h-access" placeholder="e.g. I send invites within 2 hours of payment.">${esc(H.access)}</textarea>`}
+        <small>${isLogin ? 'Encrypted when saved. Only members who have paid can see it. Never shown on Explore.' : 'Only members who have paid can see this.'}</small></div>
+      <div class="field"><label for="h-note">Note on your listing (optional)</label><input id="h-note" maxlength="300" value="${esc(H.note)}" placeholder="e.g. Please don't change the PIN"></div>
+      <label class="check" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span><b>Public Visibility</b><br><small class="muted">On: shown on Explore. Off: only people with your link can join.</small></span><input type="checkbox" id="h-public" ${H.pub ? 'checked' : ''}></label>
       ${p.host_proof_required ? `<div class="field"><label for="h-proof">Proof you own this plan</label><input id="h-proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"><small>A receipt or a screenshot of the subscription page. Max 5 MB. Only SplitSub sees it. Your listing goes live only after an admin approves it.</small></div>` : ''}
       <div class="field"><label for="h-proofnote">Anything we should know? (optional)</label><input id="h-proofnote" maxlength="500" placeholder="e.g. Renews on the 5th every month"></div>
       <label class="check"><input type="checkbox" id="h-own"> I own and pay for this plan, and I'll share it the way ${esc(s.name)} allows.</label>
       <label class="check"><input type="checkbox" id="h-agree"> <span>${esc(settings().agreement_text || 'I understand and agree that funds from this listing will be held in a 30-day escrow cycle before becoming available for withdrawal.')}</span></label>
-      <button class="btn primary block" type="submit">Submit for review</button>
+      <div class="two"><button class="btn line" type="button" data-act="hstep" data-v="2">Back</button><button class="btn primary" type="submit">Submit for review</button></div>
     </form>`;
   }
-  openSheet('Share a subscription', `<p class="muted sm">SplitSub sets the normal price and seat limit. You choose your markup and we calculate a fair seat price.</p>${body}`);
+  openSheet('Share a subscription', `${dots}${body}`);
+}
+function hpickSheet(){
+  const services = S.catalog.services;
+  openSheet('Choose a subscription', `<div class="svc-grid">${services.map(x => `<button type="button" data-act="hsvc" data-id="${x.id}" aria-pressed="${x.id === H.service}">${tile(x)}${esc(x.name)}</button>`).join('')}</div>`);
 }
 
 async function manageSheet(id){
@@ -1361,6 +1488,14 @@ document.addEventListener('click', async e => {
       if (r){ const l = S.listings.find(x => x.id === id) || {}; await accessSheet(id); toast(`You joined ${l.service || 'the plan'} for ${lenWord(mo)}!`); }
       break; }
     case 'payCard': { const c = $('#j-contact'); startPay(el, {purpose:'SEAT', listing_id:id, contact:c ? c.value.trim() : '', months:J ? J.months : 1, start_date:J ? J.start : lagosToday()}); break; }
+    case 'pnext': if (PJ){ PJ.next = el.checked; pRequote(); } break;
+    case 'pagree': if (PJ){ PJ.agree = el.checked; pSync(); } break;
+    case 'pWallet': { const c = $('#j-contact'); if (!PJ || !PJ.agree) break;
+      const r = await run(el, () => API.rpc('join_prorated_wallet', {p_listing:id, p_contact:c ? c.value.trim() : '', p_include_next:PJ.next, p_agree:PJ.q.agreement_version}));
+      if (r){ const l = S.listings.find(x => x.id === id) || PJ.l || {}; await accessSheet(id); toast(`You joined ${l.service || 'the plan'}!`); }
+      break; }
+    case 'pCard': { const c = $('#j-contact'); if (!PJ || !PJ.agree) break;
+      startPay(el, {purpose:'SEAT', listing_id:id, contact:c ? c.value.trim() : '', include_next:PJ.next, use_wallet:v === '1', agree:PJ.q.agreement_version}); break; }
     case 'jlen': if (J){ J.months = +v; el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === el)); jSync(); } break;
     case 'rnlen': if (RN){ RN.months = +v; el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === el)); rnSync(); } break;
     case 'fundNeed': fundSheet(+v); break;
@@ -1383,10 +1518,17 @@ document.addEventListener('click', async e => {
       if (navigator.share){ try { await navigator.share({title:settings().site_name, text, url}); break; } catch(err){ if (err.name === 'AbortError') break; } }
       copyText(url); break; }
     case 'access': accessSheet(id); break;
+    case 'reqOtp': { if (await run(el, () => API.rpc('member_request_otp', {p_membership:id}), 'Your host has been asked for a code.')) toast('Your host has been asked for a code.'); break; }
+    case 'confirmAccess': { const lid = (S.subs.find(x => x.id === id) || {}).listing_id; if (await run(el, () => API.rpc('member_confirm_access', {p_membership:id, p_yes:v === '1'}), v === '1' ? 'Great, enjoy!' : 'Thanks. The host has been told.')){ if (lid) accessSheet(lid); } break; }
+    case 'accessReqs': accessReqSheet(); break;
+    case 'doneReq': if (await run(el, () => API.rpc('host_complete_access_request', {p_request:id}), 'Marked as done.')) accessReqSheet(); break;
     case 'renew': renewSheet(id); break;
     case 'report': reportSheet(id, !!el.dataset.chat); break;
     case 'create': createSheet(); break;
     case 'hsvc': H.service = id; H.plan = null; renderCreate(); break;
+    case 'hpick': hpickSheet(); break;
+    case 'hstep': hSave(); H.step = +v; renderCreate(); break;
+    case 'hreveal': { const t = $('#h-access'); if (t) t.style.webkitTextSecurity = t.style.webkitTextSecurity === 'none' ? 'disc' : 'none'; break; }
     case 'hmark': H.markup = +v; renderCreate(); break;
     case 'mmark': $('#m-markup').value = v; el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === el)); break;
     case 'manage': manageSheet(id); break;
@@ -1424,6 +1566,9 @@ document.addEventListener('click', async e => {
     case 'move': moveSheet(); break;
     case 'earnInfo': earnInfoSheet(); break;
     case 'notes': notesSheet(); break;
+    case 'inbox': UI.subs = 'orders'; go('mysubs'); break;
+    case 'avatars': avatarSheet(); break;
+    case 'setAvatar': if (await run(el, () => API.rpc('set_my_avatar', {p_avatar:v}), 'Avatar updated.')){ closeSheet(); await refresh(); } break;
     case 'help': helpSheet(); break;
     case 'tickets': ticketsSheet(); break;
     case 'ticket': ticketsSheet(id); break;
@@ -1475,6 +1620,12 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, btn = f.querySelector('[type=submit]'), val = id => ($('#' + id) || {}).value || '';
   switch (f.id){
+    case 'f-invite': {
+      const em = val('iv-email').trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){ toast('Enter a valid email address.'); break; }
+      const lid = (S.subs.find(x => x.id === f.dataset.id) || {}).listing_id;
+      if (await run(btn, () => API.rpc('member_request_invite', {p_membership:f.dataset.id, p_email:em}), 'Sent. Your host will add you.') && lid) accessSheet(lid);
+      break; }
     case 'f-signin': {
       const em = val('a-email').trim(), pw = val('a-pass');
       if (!em || !pw){ toast('Enter your email and password.'); break; }
@@ -1564,7 +1715,7 @@ document.addEventListener('submit', async e => {
       const file = $('#h-proof') && $('#h-proof').files[0];
       if (p.host_proof_required && !file){ toast('Add proof that you own this plan (receipt or screenshot).'); break; }
       const r = await run(btn, async () => {
-        const c = await API.rpc('host_create_listing', {p_plan:p.id, p_markup_pct:H.markup, p_seats:H.seats, p_access:val('h-access'), p_note:val('h-note')});
+        const c = await API.rpc('host_create_listing_v2', {p_plan:p.id, p_markup_pct:H.markup, p_seats:H.seats, p_access:val('h-access'), p_note:val('h-note'), p_renewal_date:val('h-renew') || null, p_public:$('#h-public').checked, p_agree:true});
         const path = await uploadProof(c.listing_id, file);
         return API.rpc('host_submit_listing', {p_listing:c.listing_id, p_proof_path:path, p_proof_note:val('h-proofnote'), p_agree:true});
       });

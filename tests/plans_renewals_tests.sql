@@ -252,8 +252,8 @@ set role authenticated; set "request.jwt.claim.sub" = :'H';
 select t.ok('Host''s listing shows the renew buttons', (select bool_or((x ->> 'ask_renew')::boolean) from jsonb_array_elements(my_listings()) x where x ->> 'id' = t.v('L1')));
 select t.ok('Host taps "I will renew": confirmed for 30 more days', (host_renew_answer(t.v('L1')::uuid, true) ->> 'renewed') = 'true');
 reset role;
-select t.ok('New date = old date + 30 days, and the question is reset',
-  (select host_paid_until between now() + interval '33 days 23 hours' and now() + interval '34 days 1 hour' and host_renew_asked_at is null from listings where id = t.v('L1')::uuid));
+select t.ok('New date = old date + one calendar month (021), and the question is reset',
+  (select host_paid_until between now() + interval '31 days 23 hours' and now() + interval '35 days 1 hour' and host_renew_asked_at is null from listings where id = t.v('L1')::uuid));
 set role authenticated; set "request.jwt.claim.sub" = :'G';
 select t.err('Another host cannot answer for this listing', format($$select host_renew_answer(%L, false)$$, t.v('L1')), '%your own listings%');
 reset role;

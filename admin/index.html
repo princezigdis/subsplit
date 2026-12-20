@@ -223,7 +223,7 @@ const TST = {OPEN:['warn','Waiting for us'], ANSWERED:['good','Answered'], CLOSE
 const pill = (map, k) => P(...(map[k] || ['neutral', k]));
 
 const PAGES = [['dashboard','Dashboard','home'],['desk','Approval desk','check'],['search','Find transaction','search'],['users','Users','users'],['services','Services','grid'],['listings','Listings','list'],
-  ['proofs','Proof verification','check'],['memberships','Memberships','seat'],['chats','Order chats','chat'],['payments','Payments','card'],['wallet','Wallet ledger','book'],['credits','Wallet credits','plus'],
+  ['proofs','Proof verification','check'],['memberships','Memberships','seat'],['chats','Messages','chat'],['payments','Payments','card'],['wallet','Wallet ledger','book'],['credits','Wallet credits','plus'],
   ['deposits','Bank transfers','card'],['withdrawals','Withdrawals','bank'],['disputes','Disputes','flag'],['support','Support','chat'],['requests','Subscription requests','list'],['inquiries','Collab & invest messages','chat'],['promos','Referrals & promos','flag'],['creators','Creators & partners','users'],['messages','Bulk messages','chat'],['searches','Search history','search'],['audit','Audit logs','log'],['settings','Settings','cog']];
 let BADGE = {};
 let ME = null, DASH = null, SETTINGS = null, page = 'dashboard', filter = {}, cache = {};
@@ -309,7 +309,7 @@ const PAGE = {
       [d.open_tickets, 'support message(s) waiting', 'support'], [d.pending_payments, 'payment(s) stuck in pending', 'payments']].filter(x => x[0]);
     const card = SETTINGS && SETTINGS.card_payments_enabled !== false, manual = SETTINGS && SETTINGS.manual_funding_enabled;
     return `<div class="ptitle"><h1>Dashboard</h1>${d.ledger_ok ? P('good', 'Ledger balanced') : `<button class="btn danger sm" data-act="go" data-v="wallet">Ledger mismatch: check now</button>`}</div>
-    <div class="card"><div class="row between"><div><h3>Card payments (Flutterwave)</h3><p class="muted sm">${card ? 'ON: customers can pay with card, bank transfer or USSD through Flutterwave.' : `OFF: the Flutterwave option is hidden in the app${manual ? '. Customers can still add money by bank transfer.' : ' and bank transfer is also off, so nobody can add money right now.'}`}</p></div>
+    <div class="card"><div class="row between"><div><h3>Card payments (Paystack)</h3><p class="muted sm">${card ? 'ON: customers can pay with card, bank transfer or USSD through Paystack.' : `OFF: the Paystack option is hidden in the app${manual ? '. Customers can still add money by bank transfer.' : ' and bank transfer is also off, so nobody can add money right now.'}`}</p></div>
       ${card ? P('good', 'ON') : P('bad', 'OFF')}</div>
       <button class="btn ${card ? 'danger' : 'primary'}" data-act="cardpay" data-v="${card ? '0' : '1'}" data-confirm="${card ? 'Tap again to switch OFF' : 'Tap again to switch ON'}">${card ? 'Switch card payments OFF' : 'Switch card payments ON'}</button></div>
     <div class="stats">
@@ -321,7 +321,7 @@ const PAGE = {
       <div class="card"><h3>Needs attention</h3>${todo.length ? todo.map(([n, l, p]) => `<button class="btn line block" style="justify-content:space-between" data-act="go" data-v="${p}"><span>${n} ${l}</span><span>→</span></button>`).join('') : '<p class="muted sm">Nothing waiting. All clear.</p>'}</div>
       <div class="card"><h3>Recent admin activity</h3>${d.recent.length ? d.recent.map(a => `<div class="row between sm"><span><b>${esc(a.action.replace(/_/g, ' ').toLowerCase())}</b> · ${esc(a.entity)} <span class="muted">by @${esc(a.admin || '?')}</span></span><span class="muted xs">${fmtDT(a.created_at)}</span></div>`).join('') : '<p class="muted sm">No activity yet.</p>'}</div>
     </div>
-    <p class="tip">Money owed to people (customer wallets + host earnings + money held + withdrawals to pay) must always be in your bank or Flutterwave balance.</p>`;
+    <p class="tip">Money owed to people (customer wallets + host earnings + money held + withdrawals to pay) must always be in your bank or Paystack balance.</p>`;
   },
 
   async users(){
@@ -375,12 +375,12 @@ const PAGE = {
   async payments(){
     const st = filter.status ?? '';
     const list = cache.payments = await API.rpc('admin_payments', {p_status:st});
-    return `<div class="ptitle"><h1>Payments (Flutterwave)</h1>${csvBtn('payments')}</div>
+    return `<div class="ptitle"><h1>Payments (Paystack)</h1>${csvBtn('payments')}</div>
     ${chipsFor('status', [['','All'],['PENDING','Pending'],['SUCCESS','Success'],['FAILED','Failed'],['ABANDONED','Cancelled']], st)}
-    <p class="tip">Every payment is verified with Flutterwave on the server before money reaches a wallet. A pending payment can be re-checked here.</p>
+    <p class="tip">Every payment is verified with Paystack on the server before money reaches a wallet. A pending payment can be re-checked here.</p>
     <div class="rows">${list.length ? list.map(x => `<div>
       <span class="grow"><b>${naira(x.amount_kobo)} · ${x.purpose === 'SEAT' ? 'Seat' : 'Top-up'}</b> <span class="muted sm">@${esc(x.user)}</span><br><span class="muted xs">${esc(x.reference)} · ${fmtDT(x.created_at)}${x.channel ? ' · ' + esc(x.channel) : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></span>
-      ${pill(PST, x.status)}${x.status === 'PENDING' ? `<button class="btn sm soft" data-act="recheck" data-v="${esc(x.reference)}">Check with Flutterwave</button>` : ''}</div>`).join('') : '<div><span class="muted">No payments.</span></div>'}</div>`;
+      ${pill(PST, x.status)}${x.status === 'PENDING' ? `<button class="btn sm soft" data-act="recheck" data-v="${esc(x.reference)}">Check with Paystack</button>` : ''}</div>`).join('') : '<div><span class="muted">No payments.</span></div>'}</div>`;
   },
 
   async wallet(){
@@ -399,7 +399,7 @@ const PAGE = {
     const list = cache.withdrawals = await API.rpc('admin_withdrawals', {p_status:st});
     return `<div class="ptitle"><h1>Withdrawals</h1>${csvBtn('withdrawals')}</div>
     ${chipsFor('status', [['PENDING','Requested'],['APPROVED','Approved'],['PAID','Paid'],['REJECTED','Rejected'],['','All']], st)}
-    <p class="tip">Send the money from your bank app or Flutterwave Transfers first, then tap “Mark as paid”. Rejecting returns the money to the host's earnings.</p>
+    <p class="tip">Send the money from your bank app or your payment provider dashboard first, then tap “Mark as paid”. Rejecting returns the money to the host's earnings.</p>
     <div class="grid">${list.length ? list.map(w => `<div class="card">
       <div class="row between"><div><b class="num" style="font-size:20px">Pay ${naira(w.payout_kobo)}</b><p class="muted sm">Requested ${naira(w.amount_kobo)} − fee ${naira(w.fee_kobo)}<br>@${esc(w.user)} · ${esc(w.full_name)} · ${fmtDT(w.created_at)}<br>ID ${esc(w.reference)}</p></div>${pill(WST, w.status)}</div>
       <div class="kv"><div><span>Bank</span><b>${esc(w.bank_name)}</b></div><div><span>Account number</span><b class="num">${esc(w.account_number)} <button class="link" data-act="copy" data-v="${esc(w.account_number)}">copy</button></b></div><div><span>Account name</span><b>${esc(w.account_name)}</b></div></div>
@@ -451,6 +451,15 @@ const PAGE = {
 
   async settings(){
     const s = SETTINGS = await API.rpc('admin_get_settings');
+    let bf = {min_kobo:20000, bps:0, tiers:[]};
+    try { bf = await API.rpc('admin_buyer_fee'); } catch(e){ /* older database: section hidden */ bf = null; }
+    const tierText = bf ? (bf.tiers || []).map(t => `${t.upto_kobo == null ? 'rest' : nairaInput(t.upto_kobo)} = ${t.flat_kobo != null ? nairaInput(t.flat_kobo) : (t.bps / 100) + '%'}`).join('\n') : '';
+    const feeCard = bf ? `<form class="card form" id="f-buyerfee" novalidate><h3>Service Fee Settings</h3>
+      <p class="tip">The fee a buyer pays on top of the seat price. It is charged once per purchase (never twice for the same checkout). Leave the tiers empty to charge just the minimum plus the percentage.</p>
+      <div class="two"><div class="field"><label for="bf-min">Minimum fee (₦)</label><input id="bf-min" inputmode="decimal" value="${nairaInput(bf.min_kobo)}"></div>
+      <div class="field"><label for="bf-pct">Percentage of the amount (%)</label><input id="bf-pct" inputmode="decimal" value="${bf.bps / 100}"></div></div>
+      <div class="field"><label for="bf-tiers">Tiers (optional)</label><textarea id="bf-tiers" placeholder="5000 = 100&#10;20000 = 2%&#10;rest = 3%">${esc(tierText)}</textarea><small>One per line: "up to amount = flat ₦ fee" or "up to amount = percent". The last line must be "rest = …".</small></div>
+      <button class="btn primary" type="submit">Save service fee</button></form>` : '';
     return `<div class="ptitle"><h1>Platform settings</h1></div>
     <form class="form" id="f-settings" novalidate>
       <div class="card form"><h3>Website text</h3>
@@ -463,9 +472,9 @@ const PAGE = {
         <label class="check"><input type="checkbox" id="st-maint" ${s.maintenance_mode ? 'checked' : ''}> Pause the website (customers see a message and cannot buy)</label>
         <div class="field"><label for="st-maintmsg">Message customers will see</label><input id="st-maintmsg" maxlength="300" value="${esc(s.maintenance_message || '')}"></div>
         <small>Use this while you fix something. Existing orders and your admin site keep working. Remember to switch it off and tap Save.</small></div>
-      <div class="card form"><h3>Card payments (Flutterwave)</h3>
-        <label class="check"><input type="checkbox" id="st-card" ${s.card_payments_enabled !== false ? 'checked' : ''}> Show the Flutterwave option (card, bank transfer, USSD) in the app</label>
-        <small>When OFF, customers can't start new Flutterwave payments; the server refuses them too. Payments already started still finish safely. Keep bank transfer funding ON so people can still add money.</small></div>
+      <div class="card form"><h3>Card payments (Paystack)</h3>
+        <label class="check"><input type="checkbox" id="st-card" ${s.card_payments_enabled !== false ? 'checked' : ''}> Show the Paystack option (card, bank transfer, USSD) in the app</label>
+        <small>When OFF, customers can't start new Paystack payments; the server refuses them too. Payments already started still finish safely. Keep bank transfer funding ON so people can still add money.</small></div>
       <div class="card form"><h3>Bank transfer funding</h3>
         <label class="check"><input type="checkbox" id="st-manual" ${s.manual_funding_enabled ? 'checked' : ''}> Let users add money by bank transfer (they still see the online payment option)</label>
         <div class="field"><label for="st-mbank">Bank name</label><input id="st-mbank" maxlength="60" value="${esc(s.manual_bank_name || '')}"></div>
@@ -479,7 +488,7 @@ const PAGE = {
         <div class="two"><div class="field"><label for="st-wa">Old WhatsApp number (digits, optional)</label><input id="st-wa" inputmode="tel" value="${esc(s.support_whatsapp)}" placeholder="2348012345678"></div>
         <div class="field"><label for="st-email">Support email</label><input id="st-email" type="email" value="${esc(s.support_email)}"></div></div></div>
       <div class="card form"><h3>Money rules</h3>
-        <div class="kv"><div><span>Platform commission</span><b>${s.fee_bps / 100}% (fixed in the database)</b></div><div><span>Host markup limit</span><b>10% to 30% (fixed)</b></div><div><span>Purchase fee</span><b>₦200 flat (fixed)</b></div><div><span>Withdrawal fee</span><b>Set in the list below</b></div><div><span>Escrow for host earnings</span><b>30 days (fixed)</b></div><div><span>Minimums</span><b>Deposit ₦100 · Withdrawal ₦1,000 or more</b></div></div>
+        <div class="kv"><div><span>Platform commission</span><b>${s.fee_bps / 100}% (fixed in the database)</b></div><div><span>Host markup limit</span><b>10% to 30% (fixed)</b></div><div><span>Purchase fee</span><b>Set in Service Fee Settings below</b></div><div><span>Withdrawal fee</span><b>Set in the list below</b></div><div><span>Escrow for host earnings</span><b>30 days (fixed)</b></div><div><span>Minimums</span><b>Deposit ₦100 · Withdrawal ₦1,000 or more</b></div></div>
         <div class="two"><div class="field"><label for="st-minw">Smallest withdrawal (₦)</label><input id="st-minw" inputmode="decimal" value="${nairaInput(s.min_withdrawal_kobo)}"></div>
         <div class="field"><label for="st-mint">Smallest top-up (₦)</label><input id="st-mint" inputmode="decimal" value="${nairaInput(s.min_topup_kobo)}"></div>
         <div class="field"><label for="st-maxt">Largest top-up (₦)</label><input id="st-maxt" inputmode="decimal" value="${nairaInput(s.max_topup_kobo)}"></div>
@@ -490,6 +499,7 @@ const PAGE = {
         <label class="check"><input type="checkbox" id="st-auto" ${s.auto_approve_listings ? 'checked' : ''}> Auto-approve listings for plans that don't require verification</label></div>
       <button class="btn primary" type="submit">Save settings</button>
     </form>
+    ${feeCard}
     <form class="card form" id="f-fees" novalidate><h3>Withdrawal fee list</h3>
       <p class="tip">The fee a user pays depends on how much they withdraw. Each row covers amounts up to the "Up to" amount, starting just above the row before it. The last row covers everything above. Changes show in the customer app straight away and apply to new withdrawals only.</p>
       <div id="fee-rows">${feeRowsHtml(s.withdrawal_fee_tiers)}</div>
@@ -511,7 +521,7 @@ const PAGE = {
     <h3>Pending payments</h3>
     <div class="grid">${d.payments.length ? d.payments.map(x => `<div class="card"><div class="row between"><div><b class="num">${naira(x.amount_kobo)}</b> <span class="muted sm">${x.purpose === 'SEAT' ? 'Seat' : 'Deposit'} · @${esc(x.user)}</span><p class="muted xs">${esc(x.reference)} · ${fmtDT(x.created_at)}</p></div>${pill(PST, x.status)}</div>
       <input id="pn-${esc(x.reference)}" placeholder="Reason (required to reject)">
-      <div class="wrap-row"><button class="btn sm primary" data-act="recheck" data-v="${esc(x.reference)}">Approve: check with Flutterwave</button><button class="btn sm danger" data-act="preject" data-v="${esc(x.reference)}" data-confirm="Tap again to reject">Reject</button><button class="btn sm line" data-act="findtx" data-v="${esc(x.reference)}">Details</button></div></div>`).join('') : '<div class="empty">No pending payments.</div>'}</div>
+      <div class="wrap-row"><button class="btn sm primary" data-act="recheck" data-v="${esc(x.reference)}">Approve: check with Paystack</button><button class="btn sm danger" data-act="preject" data-v="${esc(x.reference)}" data-confirm="Tap again to reject">Reject</button><button class="btn sm line" data-act="findtx" data-v="${esc(x.reference)}">Details</button></div></div>`).join('') : '<div class="empty">No pending payments.</div>'}</div>
     <h3>Withdrawals waiting</h3>
     <div class="grid">${d.withdrawals.length ? d.withdrawals.map(w => `<div class="card"><div class="row between"><div><b class="num">Pay ${naira(w.payout_kobo)}</b> <span class="muted sm">@${esc(w.user)}</span><p class="muted xs">Requested ${naira(w.amount_kobo)} − fee ${naira(w.fee_kobo)} · ${esc(w.reference)}</p></div>${pill(WST, w.status)}</div>
       <div class="kv"><div><span>Bank</span><b>${esc(w.bank_name)} · ${esc(w.account_number)}</b></div><div><span>Account name</span><b>${esc(w.account_name)}</b></div></div>
@@ -546,7 +556,7 @@ const PAGE = {
 
   async chats(){
     const list = cache.chats = await API.rpc('admin_order_chats', {p_search:filter.cq || ''});
-    return `<div class="ptitle"><h1>Order chats</h1><span class="muted">${list.length} orders</span></div>
+    return `<div class="ptitle"><h1>Messages</h1><span class="muted">${list.length} orders</span></div>
     <form class="search" id="f-csearch"><input id="cq" placeholder="Order ID or username" value="${esc(filter.cq || '')}" autocapitalize="none"><button class="btn primary">Search</button></form>
     <div class="rows">${list.length ? list.map(o => `<div class="tap" data-act="achat" data-id="${o.id}">${tile(o)}<span class="grow"><b>${esc(o.service)}</b> <span class="muted sm">${esc(o.txn_ref || '')}</span><br><span class="muted xs">@${esc(o.buyer)} ↔ @${esc(o.host)} · ${o.messages} message(s)${o.last_message ? ' · “' + esc(o.last_message) + '”' : ''}</span></span>${pill(MST, o.status)}</div>`).join('') : '<div><span class="muted">No orders match.</span></div>'}</div>`;
   },
@@ -1119,7 +1129,7 @@ document.addEventListener('click', async e => {
     case 'svc-from-search': { await serviceSheet(); const n = $('#sv-name'); if (n) n.value = v.replace(/\b\w/g, c => c.toUpperCase()); break; }
     case 'proof': try { window.open(await API.signedUrl('host-proofs', v, 600), '_blank', 'noopener'); } catch(err){ toast(err.message); } break;
     case 'review': run(el, () => API.rpc('admin_review_listing', {p_id:id, p_action:v, p_note:$('#rv-note').value}), 'Listing updated.'); break;
-    case 'recheck': run(el, async () => { const r = await API.fn('payments-verify', {reference:v}); toast(r.message || r.status); }, 'Checked with Flutterwave.'); break;
+    case 'recheck': run(el, async () => { const r = await API.fn('payments-verify', {reference:v}); toast(r.message || r.status); }, 'Checked with Paystack.'); break;
     case 'wd': run(el, () => API.rpc('admin_withdrawal_action', {p_id:id, p_action:v, p_note:($('#wn-' + id) || {}).value || ''}), v === 'PAID' ? 'Marked as paid.' : v === 'APPROVE' ? 'Approved.' : 'Rejected. Money returned to the host.'); break;
     case 'dispute': {
       const note = ($('#dn-' + id) || {}).value || '', amt = toKobo(($('#da-' + id) || {}).value || '');
@@ -1192,6 +1202,16 @@ document.addEventListener('submit', async e => {
       starts_at:val('pr-start') ? new Date(val('pr-start')).toISOString() : null, ends_at:val('pr-end') ? new Date(val('pr-end')).toISOString() : null,
       requires_referral:chk('pr-req'), active:chk('pr-active')}}), 'Promotion saved.'); break;
     case 'f-uedit': run(btn, () => API.rpc('admin_edit_user', {p_id:f.dataset.id, p_full_name:val('ue-name'), p_phone:val('ue-phone'), p_note:'Edited in admin'}), 'Profile saved.'); break;
+    case 'f-buyerfee': {
+      const tiers = [];
+      for (const line of val('bf-tiers').split('\n').map(x => x.trim()).filter(Boolean)){
+        const m = line.match(/^(rest|[\d.,₦]+)\s*=\s*([\d.,₦]+)\s*(%?)$/i);
+        if (!m){ toast('Check this line: ' + line); return; }
+        const o = {upto_kobo: /^rest$/i.test(m[1]) ? null : toKobo(m[1])};
+        if (m[3]) o.bps = Math.round(parseFloat(m[2].replace(/,/g, '')) * 100); else o.flat_kobo = toKobo(m[2]);
+        tiers.push(o);
+      }
+      run(btn, () => API.rpc('admin_save_buyer_fee', {p_min_kobo:toKobo(val('bf-min')), p_bps:Math.round((parseFloat(val('bf-pct')) || 0) * 100), p_tiers:tiers}), 'Service fee saved. New checkouts use it now.'); break; }
     case 'f-fees': run(btn, () => API.rpc('admin_save_fee_tiers', {p_tiers:readFeeRows()}), 'Fee list saved. The customer app uses it now.'); break;
     case 'f-udel': {
       if (!btn.dataset.armed){ btn.dataset.armed = '1'; const o = btn.innerHTML; btn.textContent = btn.dataset.confirm; setTimeout(() => { if (btn.isConnected){ delete btn.dataset.armed; btn.innerHTML = o; } }, 3500); break; }

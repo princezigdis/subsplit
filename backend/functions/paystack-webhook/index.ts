@@ -13,7 +13,16 @@
 
 const env = (k: string, d = "") => Deno.env.get(k) ?? d;
 const SUPABASE_URL = env("SUPABASE_URL");
-const SERVICE_KEY = env("SUPABASE_SERVICE_ROLE_KEY");
+function serverHeaders(): Record<string, string> {
+  try {
+    const keys = JSON.parse(env("SUPABASE_SECRET_KEYS", "{}"));
+    const k = keys.default ?? Object.values(keys)[0];
+    if (typeof k === "string" && k) return { apikey: k };
+  } catch { /* not set */ }
+  const legacy = env("SUPABASE_SERVICE_ROLE_KEY");
+  return { apikey: legacy, Authorization: `Bearer ${legacy}` };
+}
+const SERVER = serverHeaders();
 const PAYSTACK_SECRET = env("PAYSTACK_SECRET_KEY");
 const PAYSTACK_API = env("PAYSTACK_API_BASE", "https://api.paystack.co");
 
@@ -31,7 +40,7 @@ function sameText(a: string, b: string) {
 async function rpc(fn: string, args: Record<string, unknown>) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: "POST",
-    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" },
+    headers: { ...SERVER, "Content-Type": "application/json" },
     body: JSON.stringify(args),
   });
   const text = await r.text();
@@ -54,14 +63,15 @@ Deno.serve(async (req: Request) => {
   try { event = JSON.parse(raw); } catch { return new Response("Bad JSON", { status: 400 }); }
   if (event.event !== "charge.success" || !event.data?.reference) return new Response("ignored", { status: 200 });
 
-  const reference = event.data.reference;
+  const reference = String(event.data.reference);
+  if (!/^[A-Za-z0-9._=-]{6,100}$/.test(reference)) return new Response("ignored", { status: 200 });   // not one of ours
   // Never trust the webhook body for the amount: re-check with Paystack.
   const r = await fetch(`${PAYSTACK_API}/transaction/verify/${encodeURIComponent(reference)}`, {
     headers: { Authorization: `Bearer ${PAYSTACK_SECRET}` },
   });
   const j = await r.json().catch(() => ({}));
   const tx = j?.data;
-  if (!r.ok || !j.status || tx?.status !== "success") return new Response("not successful", { status: 200 });
+  if (!r.ok || !j.status || tx?.status !== "success" || String(tx.reference) !== reference) return new Response("not successful", { status: 200 });
 
   try {
     await rpc("payment_complete", {
