@@ -85,13 +85,15 @@ Deno.serve(async (req: Request) => {
     let refHost = "";
     try { if (ref) { refHost = new URL(ref).hostname.replace(/^www\./, ""); if (refHost.endsWith("splitsub.app")) refHost = ""; } } catch { /* ignore */ }
     const q = b.q && typeof b.q === "object" ? b.q : {};
-    const city = req.headers.get("cf-ipcity") || req.headers.get("x-vercel-ip-city") || "";
-    const region = req.headers.get("cf-region") || req.headers.get("cf-ipregion") || "";
+    const geo = b.geo && typeof b.geo === "object" ? b.geo : {};
+    const country = req.headers.get("cf-ipcountry") || geo.country || "";
+    const city = req.headers.get("cf-ipcity") || geo.city || "";
+    const region = req.headers.get("cf-region") || geo.region || "";
     const row = {
       visitor_id: visitor, session_id: session, user_id: userId, path: cut(b.path, 120), referrer: ref, ref_host: refHost,
       utm_source: cut(q.utm_source, 80), utm_medium: cut(q.utm_medium, 80), utm_campaign: cut(q.utm_campaign, 120),
       ad_click: !!q.fbclid || /fb|facebook|instagram|meta/i.test(cut(q.utm_source, 80)),
-      ip, country: cut(req.headers.get("cf-ipcountry") || "", 8), city: cut(city, 80), region: cut(region, 80),
+      ip, country: cut(country, 8), city: cut(city, 80), region: cut(region, 80),
       ua, browser: p.browser, os: p.os, device: p.device, screen: cut(b.screen, 20), lang: cut(b.lang, 20), tz: cut(b.tz, 60), is_new: isNew,
     };
     await rest("site_visits", { method: "POST", body: JSON.stringify(row), headers: { Prefer: "return=minimal" } });

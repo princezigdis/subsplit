@@ -484,8 +484,14 @@ function trackVisit(identify){
     ['utm_source', 'utm_medium', 'utm_campaign', 'fbclid'].forEach(k => { if (qs.get(k)) q[k] = qs.get(k); });
     const body = Object.assign({}, ids, identify ? {identify: true} : {path: location.pathname + (location.pathname === '/' ? '' : ''), referrer: document.referrer || '', q, screen: screen.width + 'x' + screen.height, lang: navigator.language || '', tz: (Intl.DateTimeFormat().resolvedOptions().timeZone || '')});
     if (!identify){ try { sessionStorage.setItem('subsplit-vsent', '1'); } catch(e){} }
-    if (API.user){ API.fn('track-visit', body).catch(() => {}); return; }
-    fetch(String(cfg.SUPABASE_URL || '').replace(/\/+$/, '') + '/functions/v1/track-visit', {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json', apikey: cfg.SUPABASE_PUBLISHABLE_KEY || ''}, body: JSON.stringify(body)}).catch(() => {});
+    const send = () => {
+      if (API.user){ API.fn('track-visit', body).catch(() => {}); return; }
+      fetch(String(cfg.SUPABASE_URL || '').replace(/\/+$/, '') + '/functions/v1/track-visit', {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json', apikey: cfg.SUPABASE_PUBLISHABLE_KEY || ''}, body: JSON.stringify(body)}).catch(() => {});
+    };
+    if (identify){ send(); return; }
+    // Approximate place (country/city) comes from the nearby Cloudflare server; if it is slow, the visit is still recorded.
+    const ac = (typeof AbortController !== 'undefined') ? new AbortController() : null; const tm = setTimeout(() => { try { ac && ac.abort(); } catch(e){} }, 1500);
+    fetch('/pub-data/geo', {cache: 'no-store', signal: ac ? ac.signal : undefined}).then(r => r.ok ? r.json() : null).catch(() => null).then(g => { clearTimeout(tm); if (g && typeof g === 'object') body.geo = {country: g.country, city: g.city, region: g.region}; send(); });
   } catch(e){ /* never affects the visitor */ }
 }
 async function refresh(){
