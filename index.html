@@ -2,7 +2,25 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'self' blob: https://*.supabase.co; media-src 'self' blob: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://www.facebook.com https://connect.facebook.net; frame-src 'self' blob: https://*.supabase.co; media-src 'self' blob: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<!-- Meta Pixel Code -->
+<script>
+!function(f,b,e,v,n,t,s)
+{if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+n.queue=[];t=b.createElement(e);t.async=!0;
+t.src=v;s=b.getElementsByTagName(e)[0];
+s.parentNode.insertBefore(t,s)}(window, document,'script',
+'https://connect.facebook.net/en_US/fbevents.js');
+fbq('init', '1538861401472690');
+fbq('track', 'PageView');
+window.px = function(ev, data){ try { if (window.fbq) fbq('track', ev, data || {}); } catch (e) { /* ads tracking must never break the app */ } };
+</script>
+<noscript><img height="1" width="1" style="display:none"
+src="https://www.facebook.com/tr?id=1538861401472690&ev=PageView&noscript=1"
+/></noscript>
+<!-- End Meta Pixel Code -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <script>if (window.top !== window.self) { document.documentElement.style.display = "none"; try { window.top.location = window.location.href; } catch (e) {} }</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -871,6 +889,7 @@ async function detailSheet(id){
   let l;
   try { l = await API.rpc('listing_detail', {p_id:id}); } catch(e){ toast(e.message); return; }
   const a = ACCESS[l.access_type], v = l.viewer || {};
+  px('ViewContent', {content_type:'product', content_ids:[String(l.id)]});
   let ws = null;
   if (S.me && l.seats_available <= 0 && !v.is_host && !v.is_member){ try { ws = await API.rpc('waitlist_status', {p_listing:l.id}); } catch(e){ ws = null; } }
   const btn = v.is_host ? `<button class="btn soft block" data-act="manage" data-id="${l.id}">This is your plan · Manage</button>`
@@ -1807,14 +1826,14 @@ document.addEventListener('submit', async e => {
       if (d.password.length < 8){ toast('Use a password with at least 8 characters.'); break; }
       const r = await run(btn, () => API.signUp(d));
       if (r && r.confirm) codeSheet(d.email, 'signup');
-      else if (r){ closeSheet(); toast('Account created. Welcome!'); }
+      else if (r){ px('CompleteRegistration'); closeSheet(); toast('Account created. Welcome!'); }
       break; }
     case 'f-code': {
       const code = val('c-code').replace(/\s+/g, ''), em = f.dataset.email, type = f.dataset.type;
       if (!/^\d{6,10}$/.test(code)){ toast('Enter the 6-digit code from your email.'); break; }
       if (!(await run(btn, () => API.verifyCode(em, code, type)))) break;
       if (type === 'recovery') passwordSheet('Choose a new password');
-      else { closeSheet(); toast('Email confirmed. Welcome to SplitSub!'); }
+      else { if (type === 'signup') px('CompleteRegistration'); closeSheet(); toast('Email confirmed. Welcome to SplitSub!'); }
       break; }
     case 'f-pass': {
       const pw = val('np'); if (pw.length < 8){ toast('Use at least 8 characters.'); break; }
