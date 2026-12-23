@@ -302,10 +302,17 @@ details.card ul{padding-left:18px;display:grid;gap:6px}
 .center-screen{min-height:80vh;display:grid;place-items:center;padding:16px}
 .foot{text-align:center;color:var(--muted);font-size:13px;display:grid;gap:4px;padding-top:8px}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+.boot{max-width:600px;margin:0 auto;padding:14px 16px;display:grid;gap:14px}
+.b-top{display:flex;align-items:center;gap:10px;font:800 22px var(--f-display);color:var(--ink)}.b-top em{font-style:normal;color:var(--brand)}
+.b-logo{width:34px;height:34px;border-radius:11px;background:var(--brand)}
+.b-hero,.b-card{background:var(--surface);border-radius:var(--r-lg);padding:20px;box-shadow:var(--shadow);display:grid;gap:12px}
+.b-card{height:150px}.b-search{height:48px;border-radius:16px;background:var(--surface)}
+.b-l{display:block;height:14px;border-radius:8px;background:var(--surface-2)}.w40{width:40%}.w90{width:90%}.w70{width:70%}.w80{width:80%}.h28{height:28px}
+.b-hero,.b-card,.b-search,.b-l{animation:bp 1.2s ease-in-out infinite}@keyframes bp{50%{opacity:.55}}
 </style>
 </head>
 <body>
-<div id="app"><div class="center-screen muted">Loading…</div></div>
+<div id="app"><div class="boot" aria-busy="true" aria-label="Loading"><div class="b-top"><i class="b-logo"></i><b>Split<em>Sub</em></b></div><div class="b-hero"><i class="b-l w40"></i><i class="b-l w90 h28"></i><i class="b-l w70 h28"></i><i class="b-l w80"></i></div><i class="b-search"></i><div class="b-card"></div><div class="b-card"></div><div class="b-card"></div></div></div>
 <div id="sheet" class="sheet-wrap" hidden><div class="sheet" id="sheet-box" role="dialog" aria-modal="true"></div></div>
 <div id="toast" role="status" hidden></div>
 
