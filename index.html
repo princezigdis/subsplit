@@ -9,9 +9,10 @@
 {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
 n.callMethod.apply(n,arguments):n.queue.push(arguments)};
 if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-n.queue=[];t=b.createElement(e);t.async=!0;
+n.queue=[];var go=function(){t=b.createElement(e);t.async=!0;
 t.src=v;s=b.getElementsByTagName(e)[0];
-s.parentNode.insertBefore(t,s)}(window, document,'script',
+s.parentNode.insertBefore(t,s)};
+if(b.readyState==='complete'){setTimeout(go,1500)}else{f.addEventListener('load',function(){setTimeout(go,1500)})}}(window, document,'script',
 'https://connect.facebook.net/en_US/fbevents.js');
 fbq('init', '1538861401472690');
 fbq('track', 'PageView');
@@ -28,6 +29,8 @@ src="https://www.facebook.com/tr?id=1538861401472690&ev=PageView&noscript=1"
 <meta name="description" content="Split premium subscriptions with verified hosts and pay only for your seat.">
 <meta name="theme-color" content="#5B5BD6">
 <link rel="icon" href="logo-mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://merpfrmpxsvtxbkazgdy.supabase.co" crossorigin>
+<link rel="dns-prefetch" href="https://merpfrmpxsvtxbkazgdy.supabase.co">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap"></noscript>
@@ -390,7 +393,7 @@ const LOGO = `<svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" heigh
 function wordmark(name){ const n = esc(name || 'SplitSub'), i = n.toLowerCase().indexOf('split'); return i >= 0 ? `${n.slice(0, i)}<b>${n.slice(i, i + 5)}</b>${n.slice(i + 5)}` : n; }
 function tile(o, big){
   const c = o.logo_color || '#5B5BD6';
-  if (o.logo_url) return `<span class="tile ${big ? 'lg' : ''}" style="background:${esc(c)}"><img src="${esc(o.logo_url)}" alt=""></span>`;
+  if (o.logo_url) return `<span class="tile ${big ? 'lg' : ''}" style="background:${esc(c)}"><img src="${esc(o.logo_url)}" alt="" loading="lazy" decoding="async"></span>`;
   return `<span class="tile ${big ? 'lg' : ''}" style="background:${esc(c)};color:${textOn(c)}">${esc((o.service || o.name || '?')[0])}</span>`;
 }
 function seatBar(total, taken){ return `<div class="seats" role="img" aria-label="${taken} of ${total} seats taken">${Array.from({length:total}, (_, i) => `<i class="${i < taken ? '' : 'free'}"></i>`).join('')}</div>`; }
@@ -409,6 +412,8 @@ const signedIn = () => !!S.me;
 const bal = () => (S.me && S.me.balances) || {};
 
 /* ---------- loading ---------- */
+function readPubCache(){ try { const j = JSON.parse(localStorage.getItem('subsplit-pub') || 'null'); return j && j.c && j.l && Date.now() - j.t < 6 * 3600e3 ? j : null; } catch(e){ return null; } }
+function writePubCache(c, l){ try { localStorage.setItem('subsplit-pub', JSON.stringify({t: Date.now(), c, l})); } catch(e){} }
 async function loadAll(){
   // Signed-in people: release any escrow that is due FIRST so their balances are right on the very first screen.
   // (Public visitors don't need it; the scheduled job covers everyone else.) Public data loads at the same time.
@@ -420,7 +425,16 @@ async function loadAll(){
                         API.rpc('my_orders'), API.rpc('my_requests'), API.rpc('my_referrals'), API.rpc('my_creator').catch(() => null)]))
       .catch(async e => { if (e.status === 401 || e.status === 403) { API.forgetSession(); return null; } throw e; });
   }
-  const [cat, list] = await pub;
+  let cat, list;
+  const saved = (!API.user && !S.catalog) ? readPubCache() : null;
+  if (saved){
+    // Returning visitor: show the saved list now, then quietly bring it up to date.
+    cat = saved.c; list = saved.l;
+    pub.then(([c, l]) => { writePubCache(c, l); if (JSON.stringify([c, l]) !== JSON.stringify([saved.c, saved.l])){ S.catalog = c; S.listings = l; const q = document.getElementById('q'); if ($('#sheet').hidden && !(q && document.activeElement === q)) render(); } }).catch(() => {});
+  } else {
+    [cat, list] = await pub;
+    if (!API.user) writePubCache(cat, list);
+  }
   S.catalog = cat; S.listings = list;
   const m = mine ? await mine : null;
   S.arCount = 0;
@@ -631,7 +645,7 @@ function feedHTML(items){
 }
 function promoHTML(){
   const list = (S.catalog && S.catalog.promos) || [];
-  return list.map(p => `<section class="promo">${p.banner_url ? `<img src="${esc(p.banner_url)}" alt="">` : ''}<div class="in"><h3>${esc(p.title)}</h3>
+  return list.map(p => `<section class="promo">${p.banner_url ? `<img src="${esc(p.banner_url)}" alt="" decoding="async">` : ''}<div class="in"><h3>${esc(p.title)}</h3>
     ${p.description ? `<p>${esc(p.description)}</p>` : ''}
     ${p.reward_referrer_kobo || p.reward_referee_kobo ? `<p><b>${p.reward_referrer_kobo ? 'Invite a friend: you get ' + naira(p.reward_referrer_kobo) : ''}${p.reward_referrer_kobo && p.reward_referee_kobo ? ' · ' : ''}${p.reward_referee_kobo ? 'they get ' + naira(p.reward_referee_kobo) : ''}</b></p>` : ''}
     ${p.terms ? `<details><summary>Terms</summary><p>${esc(p.terms)}</p></details>` : ''}
