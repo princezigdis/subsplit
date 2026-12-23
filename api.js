@@ -67,7 +67,13 @@
     }
     return data;
   }
-  async function refreshIfNeeded(force) {
+  let refreshing = null;
+  function refreshIfNeeded(force) {
+    // Many requests start together on a new screen: they share ONE token refresh instead of each starting its own.
+    if (!refreshing) refreshing = doRefresh(force).finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  async function doRefresh(force) {
     if (!session) return;
     if (!force && session.expires_at - 60 > Date.now() / 1000) return;
     try {

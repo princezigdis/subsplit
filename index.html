@@ -417,15 +417,17 @@ function writePubCache(c, l){ try { localStorage.setItem('subsplit-pub', JSON.st
 async function loadAll(){
   // Signed-in people: release any escrow that is due FIRST so their balances are right on the very first screen.
   // (Public visitors don't need it; the scheduled job covers everyone else.) Public data loads at the same time.
-  const rel = API.user ? API.rpc('release_due_escrow').catch(() => {}) : null;
   const pub = Promise.all([API.rpc('public_catalog'), API.rpc('explore_listings')]);
   let mine = null;
   if (API.user){
-    mine = rel.then(() => Promise.all([API.rpc('my_overview'), API.rpc('my_subscriptions'), API.rpc('my_listings'), API.rpc('my_wallet'), API.rpc('my_notifications'),
-                        API.rpc('my_orders'), API.rpc('my_requests'), API.rpc('my_referrals'), API.rpc('my_creator').catch(() => null)]))
+    // Everything loads at the same time (one round trip). If an escrow was due and has just been released,
+    // the balances are fetched once more so the first screen is still correct.
+    const fetchMine = () => Promise.all([API.rpc('my_overview'), API.rpc('my_subscriptions'), API.rpc('my_listings'), API.rpc('my_wallet'), API.rpc('my_notifications'),
+                        API.rpc('my_orders'), API.rpc('my_requests'), API.rpc('my_referrals'), API.rpc('my_creator').catch(() => null)]);
+    mine = Promise.all([API.rpc('release_due_escrow').catch(() => 0), fetchMine()])
+      .then(([n, d]) => (n > 0 ? fetchMine() : d))
       .catch(async e => { if (e.status === 401 || e.status === 403) { API.forgetSession(); return null; } throw e; });
   }
-  let cat, list;
   const saved = (!API.user && !S.catalog) ? readPubCache() : null;
   if (saved){
     // Returning visitor: show the saved list now, then quietly bring it up to date.
