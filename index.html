@@ -424,7 +424,9 @@ function writePubCache(c, l){ try { localStorage.setItem('subsplit-pub', JSON.st
 async function loadAll(){
   // Signed-in people: release any escrow that is due FIRST so their balances are right on the very first screen.
   // (Public visitors don't need it; the scheduled job covers everyone else.) Public data loads at the same time.
-  const pub = Promise.all([API.rpc('public_catalog'), API.rpc('explore_listings')]);
+  // The public list comes from a copy kept at Cloudflare's nearby servers (fast); if that is ever unavailable, it comes straight from the database.
+  const direct = () => Promise.all([API.rpc('public_catalog'), API.rpc('explore_listings')]);
+  const pub = fetch('/pub-data', {cache: 'no-store'}).then(r => r.ok ? r.json() : Promise.reject()).then(j => (j && j.c && j.c.settings && Array.isArray(j.l)) ? [j.c, j.l] : Promise.reject()).catch(direct);
   let mine = null;
   if (API.user){
     // Everything loads at the same time (one round trip). If an escrow was due and has just been released,
