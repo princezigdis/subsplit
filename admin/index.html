@@ -776,7 +776,7 @@ function txnView(r){
 async function findTx(ref){ try { cache.search = await API.rpc('admin_txn_search', {p_ref:ref}); filter.sq = ref; closeSheet(); await show('search', true); } catch(e){ toast(e.message); } }
 function achatMsg(m){
   const cls = m.role === 'SYSTEM' ? 'user' : m.role === 'ADMIN' ? 'admin' : 'user';
-  return `<div class="msg ${cls}" ${m.role === 'SYSTEM' ? 'style="opacity:.75;font-style:italic"' : ''}><b class="sm">${m.role === 'SYSTEM' ? 'SplitSub' : m.role === 'ADMIN' ? 'Support' : '@' + esc(m.sender) + ' (' + m.role.toLowerCase() + ')'}</b><br>${esc(m.body)}<br><span class="muted xs">${fmtDT(m.created_at)}</span></div>`;
+  return `<div class="msg ${cls}" ${m.role === 'SYSTEM' ? 'style="opacity:.75;font-style:italic"' : ''}><b class="sm">${m.role === 'SYSTEM' ? 'SplitSub' : m.role === 'ADMIN' ? 'Support' : '@' + esc(m.sender) + ' (' + m.role.toLowerCase() + ')'}</b><br>${esc(m.body)}${m.deleted ? ' <i class="muted xs">(deleted by the sender, kept for support)</i>' : ''}${m.edited ? ' <i class="muted xs">(edited)</i>' : ''}${(m.history || []).map(h => `<br><span class="muted xs">Before the edit (${fmtDT(h.at)}): ${esc(h.body)}</span>`).join('')}<br><span class="muted xs">${fmtDT(m.created_at)}</span></div>`;
 }
 async function chatSheet(mid){
   let c; try { c = await API.rpc('admin_order_chat', {p_membership:mid}); } catch(e){ toast(e.message); return; }

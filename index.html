@@ -264,7 +264,36 @@ details.card ul{padding-left:18px;display:grid;gap:6px}
 .msg.them{background:var(--surface-2)}
 .msg.sys{background:transparent;color:var(--muted);font-size:13px;justify-self:center;text-align:center;max-width:95%;border:1px dashed var(--line)}
 .msg.adm{background:var(--accent-soft);color:var(--accent-ink)}
-.chat-box{display:grid;gap:8px;max-height:46vh;overflow:auto;padding:4px 2px;align-content:start}
+.chat-box{display:flex;flex-direction:column;gap:3px;max-height:46vh;overflow-y:auto;overflow-x:hidden;padding:6px 2px;width:100%;box-sizing:border-box;-webkit-overflow-scrolling:touch}
+.cm{display:flex;gap:6px;align-items:flex-end;min-width:0;max-width:100%;margin-top:6px}
+.cm.cont{margin-top:0}
+.cm.me{justify-content:flex-end}
+.cm .av{width:26px;height:26px;border-radius:50%;overflow:hidden;flex:none;background:var(--surface-2)}
+.cm .avsp{width:26px;flex:none}
+.cm .col{display:flex;flex-direction:column;min-width:0;max-width:80%}
+.cm.me .col{align-items:flex-end}
+.bub{padding:8px 12px 5px;border-radius:18px;font-size:14.5px;line-height:1.4;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap;min-width:0;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.bub a{color:inherit;text-decoration:underline}
+.cm.me .bub{background:var(--brand);color:var(--brand-ink);border-bottom-right-radius:5px}
+.cm.them .bub{background:var(--surface-2);color:var(--ink);border-bottom-left-radius:5px}
+.cm.adm .bub{background:var(--accent-soft);color:var(--accent-ink)}
+.bub .who{display:block;font-size:12px;font-weight:700;margin-bottom:2px;opacity:.85}
+.bub .tm{display:block;text-align:right;font-size:11px;opacity:.7;margin-top:2px}
+.bub.del{font-style:italic;background:transparent!important;border:1px dashed var(--line);color:var(--muted)!important;padding:6px 12px}
+.dsep{align-self:center;font-size:12px;font-weight:600;color:var(--muted);background:var(--surface-2);border-radius:10px;padding:3px 12px;margin:10px 0 4px}
+.sysmsg{align-self:center;max-width:92%;text-align:center;font-size:12.5px;color:var(--muted);border:1px dashed var(--line);border-radius:12px;padding:6px 12px;margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.mopt{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;justify-content:flex-end}
+.mopt button{border:0;border-radius:999px;padding:7px 14px;font-weight:700;font-size:13px;background:var(--surface-2);color:var(--ink);cursor:pointer}
+.mopt button.pr{background:var(--brand);color:var(--brand-ink)}
+.mopt button.dg{background:var(--bad-soft);color:var(--bad)}
+.cm .col textarea.edt{width:min(78vw,420px);min-height:70px;border-radius:14px;padding:10px 12px;resize:vertical;font:inherit}
+.chat-hint{font-size:12px;color:var(--muted);text-align:center;margin:0}
+.crow .lastmsg{margin-top:8px;padding:8px 12px;border-radius:12px;background:var(--surface-2);font-size:13.5px;display:flex;gap:8px;justify-content:space-between;align-items:center;overflow-wrap:anywhere}
+.crow .lastmsg.unr{background:var(--brand-soft);font-weight:600}
+.crow .lastmsg span.tx{min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.crow .cwho{display:flex;align-items:center;gap:6px;margin-top:2px}
+.crow .cwho .av{width:20px;height:20px;border-radius:50%;overflow:hidden;flex:none}
+.pill.b{background:var(--brand-soft);color:var(--brand-strong)} .pill.s{background:var(--good-soft);color:var(--good)}
 .chat-form{display:flex;gap:8px;align-items:flex-end}
 .chat-form textarea{min-height:46px;height:46px;border-radius:23px;padding:12px 16px;resize:none}
 .promo{background:linear-gradient(135deg,var(--brand),var(--brand-strong));color:#fff;border-radius:var(--r-lg);overflow:hidden;display:grid;box-shadow:var(--shadow)}
@@ -804,9 +833,14 @@ function signInPrompt(title, text){
 function ordersHTML(){
   if (!S.orders.length) return `<div class="empty"><b>No orders yet</b><span>Every purchase gets an order chat with the host and SplitSub support.</span></div>`;
   const st = {ACTIVE:'<span class="pill good">Active</span>', COMPLETED:'<span class="pill good">Completed</span>', DISPUTED:'<span class="pill warn">Reported</span>', REFUNDED:'<span class="pill bad">Refunded</span>', PARTIALLY_REFUNDED:'<span class="pill neutral">Part refunded</span>'};
-  return `<div class="list">${S.orders.map(o => `<div class="card tap" data-act="chat" data-id="${o.id}">
-    <div class="row">${tile(o)}<div class="grow"><h3>${esc(o.service)}</h3><p class="muted sm">${o.role === 'BUYER' ? 'Host' : 'Member'} @${esc(o.counterparty)} · ${esc(o.txn_ref || '')}</p></div>${st[o.order_status] || ''}</div>
-    <div class="row between"><span class="muted xs">${o.role === 'BUYER' ? 'You bought this' : 'You sold this'} · ${fmtShort(o.created_at)}</span>${o.unread ? `<span class="pill bad">${o.unread} new</span>` : `<span class="muted xs">Open chat</span>`}</div></div>`).join('')}</div>`;
+  const list = [...S.orders].sort((a, b) => ts(b.last_message_at || b.created_at) - ts(a.last_message_at || a.created_at));
+  return `<div class="list">${list.map(o => { const buyer = o.role === 'BUYER';
+    return `<div class="card tap crow" data-act="chat" data-id="${o.id}">
+    <div class="row">${tile(o)}<div class="grow" style="min-width:0"><div class="row between"><h3>${esc(o.service)}</h3><span class="muted xs">${fmtShort(o.last_message_at || o.created_at)}</span></div>
+      <p class="muted sm">${esc(o.plan || '')} <span class="pill ${buyer ? 'b' : 's'}">${buyer ? 'You bought' : 'You sold'}</span></p>
+      <div class="cwho xs">${avatarOk(o.counterparty_avatar) ? `<span class="av">${avatarSVG(o.counterparty_avatar)}</span>` : ''}<b>@${esc(o.counterparty)}</b><span class="muted">${buyer ? 'Host' : 'Member'}</span></div></div></div>
+    <div class="lastmsg ${o.unread ? 'unr' : ''}"><span class="tx">${o.last_message ? esc(o.last_message) : 'No messages yet. Tap to say hello.'}</span>${o.unread ? `<span class="pill bad">${o.unread} new</span>` : ''}</div>
+    <div class="row between" style="margin-top:8px"><span class="muted xs">Order ${esc(o.txn_ref || '')}</span>${st[o.order_status] || ''}</div></div>`; }).join('')}</div>`;
 }
 function viewMySubs(){
   if (!S.me) return `<div class="ptitle"><h1>My Subs</h1></div>${signInPrompt('Your subscriptions live here', 'Sign in to see the seats you joined and the plans you share.')}`;
@@ -1133,13 +1167,76 @@ function reportSheet(mid, fromChat){
 }
 
 /* ---------- order chat ---------- */
-const CHAT = {id:null, timer:null, last:0};
-function stopChat(){ if (CHAT.timer){ clearInterval(CHAT.timer); CHAT.timer = null; } CHAT.id = null; }
-function msgHTML(m){
-  const cls = m.role === 'SYSTEM' ? 'sys' : m.role === 'ADMIN' ? 'them adm' : m.mine ? 'me' : 'them';
-  const who = m.role === 'SYSTEM' || m.mine ? '' : `<b>${m.role === 'ADMIN' ? 'SplitSub support' : '@' + esc(m.sender)} <span class="xs muted">(${m.role.toLowerCase()})</span></b>\n`;
-  return `<div class="msg ${cls}">${who}${avatarOk(m.avatar_id) && cls !== 'sys' && !m.mine ? `<span style="float:left;width:22px;height:22px;border-radius:50%;overflow:hidden;margin:0 6px 2px 0">${avatarSVG(m.avatar_id)}</span>` : ''}${esc(m.body)}<br><span class="xs muted">${fmtDT(m.created_at)}</span></div>`;
+const CHAT = {id:null, timer:null, last:0, edit:null};
+function stopChat(){ if (CHAT.timer){ clearInterval(CHAT.timer); CHAT.timer = null; } CHAT.id = null; CHAT.edit = null; }
+const linkify = t => esc(t).replace(/(https?:\/\/[^\s<]+)/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+const hm = t => new Date(t).toLocaleTimeString('en-GB', {...TZ, hour:'numeric', minute:'2-digit'});
+const dayKey = t => new Date(t).toLocaleDateString('en-GB', TZ);
+function dayLabel(t){
+  const k = dayKey(t), now = Date.now();
+  if (k === dayKey(now)) return 'Today';
+  if (k === dayKey(now - DAY)) return 'Yesterday';
+  return new Date(t).toLocaleDateString('en-GB', {...TZ, day:'numeric', month:'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric'});
 }
+function chatHTML(msgs){
+  let out = '', prevDay = '', prevWho = '';
+  for (const m of msgs){
+    const dk = dayKey(m.created_at);
+    if (dk !== prevDay){ out += `<div class="dsep">${esc(dayLabel(m.created_at))}</div>`; prevDay = dk; prevWho = ''; }
+    if (m.role === 'SYSTEM'){ out += `<div class="sysmsg">${esc(m.body)}</div>`; prevWho = ''; continue; }
+    const adm = m.role === 'ADMIN', mine = !!m.mine, who = (adm ? 'A' : '') + (m.sender || '') + (mine ? '*' : '');
+    const cont = who === prevWho; prevWho = who;
+    const side = mine ? 'me' : 'them';
+    if (m.deleted){
+      out += `<div class="cm ${side}${cont ? ' cont' : ''}"><div class="col"><div class="bub del">${mine ? 'You deleted this message' : 'This message was deleted'}</div></div></div>`;
+      continue;
+    }
+    const av = mine ? '' : (cont ? '<span class="avsp"></span>' : `<span class="av">${avatarOk(m.avatar_id) && !adm ? avatarSVG(m.avatar_id) : ''}</span>`);
+    const name = mine || cont ? '' : `<span class="who">${adm ? 'SplitSub support' : '@' + esc(m.sender)} <span class="xs" style="font-weight:500">· ${adm ? 'support' : esc(m.role.toLowerCase())}</span></span>`;
+    out += `<div class="cm ${side}${adm ? ' adm' : ''}${cont ? ' cont' : ''}">${av}<div class="col"><div class="bub"${mine ? ` data-mid="${m.id}" data-body="${esc(m.body)}"` : ''}>${name}${linkify(m.body)}<span class="tm">${m.edited ? 'edited · ' : ''}${hm(m.created_at)}</span></div></div></div>`;
+  }
+  return out || '<p class="muted sm" style="text-align:center">No messages yet. Say hello.</p>';
+}
+const msgHTML = m => chatHTML([m]);
+async function chatRefresh(mid){
+  const n = await API.rpc('order_chat', {p_membership:mid}), b = $('#chat-box'); if (!b) return;
+  const near = b.scrollHeight - b.scrollTop - b.clientHeight < 80;
+  CHAT.last = n.messages.length ? n.messages[n.messages.length - 1].id : 0; CHAT.edit = null;
+  b.innerHTML = chatHTML(n.messages); if (near) b.scrollTop = b.scrollHeight;
+}
+// double-tap your own message: Edit or Delete
+let LASTTAP = {id:null, t:0};
+function msgOptions(bub){
+  const col = bub.parentElement; col.querySelectorAll('.mopt').forEach(x => x.remove());
+  CHAT.edit = bub.dataset.mid;
+  col.insertAdjacentHTML('beforeend', `<div class="mopt" data-mid="${bub.dataset.mid}"><button class="pr" data-mact="edit">Edit</button><button class="dg" data-mact="del">Delete</button><button data-mact="cancel">Close</button></div>`);
+}
+document.addEventListener('click', async e => {
+  const bub = e.target.closest && e.target.closest('.chat-box .bub[data-mid]');
+  if (bub && !e.target.closest('a')){
+    const id = bub.dataset.mid, now = Date.now();
+    if (LASTTAP.id === id && now - LASTTAP.t < 450){ LASTTAP = {id:null, t:0}; msgOptions(bub); } else LASTTAP = {id, t:now};
+    return;
+  }
+  const btn = e.target.closest && e.target.closest('[data-mact]'); if (!btn) return;
+  const box = btn.closest('.mopt') || btn.closest('.col'), mid = (btn.closest('[data-mid]') || {dataset:{}}).dataset.mid, act = btn.dataset.mact, col = btn.closest('.col');
+  try {
+    if (act === 'cancel'){ CHAT.edit = null; col.querySelectorAll('.mopt').forEach(x => x.remove()); const t = col.querySelector('textarea.edt'); if (t){ await chatRefresh(CHAT.id); } }
+    else if (act === 'edit'){
+      const bubEl = col.querySelector('.bub'), msgText = bubEl.dataset.body || '';
+      col.innerHTML = `<textarea class="edt" maxlength="2000" aria-label="Edit message"></textarea><div class="mopt" data-mid="${mid}"><button class="pr" data-mact="save">Save</button><button data-mact="cancel">Cancel</button></div>`;
+      const t = col.querySelector('textarea'); t.value = msgText.trim(); t.focus();
+    }
+    else if (act === 'save'){
+      const t = col.querySelector('textarea.edt'), v = t.value.trim(); if (!v){ toast('Write a message first.'); return; }
+      btn.disabled = true; await API.rpc('order_edit_message', {p_id:mid, p_body:v}); await chatRefresh(CHAT.id); toast('Message updated.');
+    }
+    else if (act === 'del'){
+      btn.closest('.mopt').innerHTML = `<span class="xs muted" style="align-self:center">Delete this message?</span><button class="dg" data-mact="del2">Yes, delete</button><button data-mact="cancel">No</button>`;
+    }
+    else if (act === 'del2'){ btn.disabled = true; await API.rpc('order_delete_message', {p_id:mid}); await chatRefresh(CHAT.id); toast('Message deleted.'); }
+  } catch(err){ toast(err.message || 'Something went wrong.'); try { await chatRefresh(CHAT.id); } catch(_){} }
+});
 async function chatSheet(mid, keepScroll){
   if (needAuth()) return;
   let c;
@@ -1150,7 +1247,8 @@ async function chatSheet(mid, keepScroll){
   stopChat(); CHAT.id = mid;
   openSheet('Order chat', `
     <div class="row">${tile(o)}<div class="grow"><h3 style="font-size:18px">${esc(o.service)}</h3><p class="muted xs">Order ${esc(o.txn_ref || '')} · ${esc(stateTxt)}</p></div></div>
-    <div class="chat-box" id="chat-box">${c.messages.map(msgHTML).join('')}</div>
+    <div class="chat-box" id="chat-box">${chatHTML(c.messages)}</div>
+    <p class="chat-hint">Double-tap your own message to edit or delete it.</p>
     <form class="chat-form" id="f-chat" data-id="${mid}" novalidate><textarea id="ch-body" maxlength="2000" placeholder="Write a message…" aria-label="Message"></textarea><button class="btn primary" type="submit" aria-label="Send">${ic('up')}</button></form>
     <div class="wrap-row">
       ${canComplete ? `<button class="btn primary sm" data-act="complete" data-id="${mid}" data-chat="1">Mark completed</button>` : ''}
@@ -1160,12 +1258,13 @@ async function chatSheet(mid, keepScroll){
     ${o.dispute ? `<p class="tip">Report status: <b>${esc(o.dispute.status.replace('_', ' ').toLowerCase())}</b>${o.dispute.resolution ? ' · ' + esc(o.dispute.resolution.replace('_', ' ').toLowerCase()) : ''}</p>` : ''}
     <p class="muted xs">SplitSub support can read this chat and step in if needed. Never share passwords for other accounts.</p>`);
   const box = $('#chat-box'); box.scrollTop = box.scrollHeight;
-  CHAT.last = c.messages.length ? c.messages[c.messages.length - 1].id : 0;
+  CHAT.last = c.messages.length ? c.messages[c.messages.length - 1].id : 0; CHAT.count = c.messages.length;
   CHAT.timer = setInterval(async () => {
     if ($('#sheet').hidden || CHAT.id !== mid || !$('#chat-box')){ stopChat(); return; }
     try {
       const n = await API.rpc('order_chat', {p_membership:mid}), last = n.messages.length ? n.messages[n.messages.length - 1].id : 0;
-      if (last !== CHAT.last && $('#chat-box')){ CHAT.last = last; const b = $('#chat-box'); b.innerHTML = n.messages.map(msgHTML).join(''); b.scrollTop = b.scrollHeight; }
+      if (!CHAT.edit && (last !== CHAT.last || n.messages.length !== CHAT.count) && $('#chat-box')){ CHAT.last = last; const b = $('#chat-box'); b.innerHTML = chatHTML(n.messages); b.scrollTop = b.scrollHeight; }
+      CHAT.count = n.messages.length;
     } catch(e){}
   }, 7000);
 }
