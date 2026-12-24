@@ -358,6 +358,11 @@ const ACCESS = {
 };
 const needsContact = t => t !== 'LOGIN';
 const FEE = () => settings().buyer_fee_kobo || 20000;
+// Same rule as buyer_fee_for() in the database (the database is what really charges the fee).
+const BFEE = k => { const s = settings(); k = Math.max(+k || 0, 0); const mn = s.buyer_fee_kobo || 20000, ts = s.buyer_fee_tiers;
+  if (Array.isArray(ts) && ts.length){ for (const t of ts){ if (t.upto_kobo == null || k <= t.upto_kobo) return Math.max(t.flat_kobo != null ? t.flat_kobo : Math.floor((k * t.bps + 5000) / 10000), mn); } }
+  return Math.max(mn, Math.floor((k * (s.buyer_fee_bps || 0) + 5000) / 10000)); };
+const bfeeRange = () => { const s = settings(), mn = s.buyer_fee_kobo || 20000, ts = s.buyer_fee_tiers; if (!(Array.isArray(ts) && ts.length)) return naira(mn); let mx = mn; for (const t of ts){ if (t.flat_kobo != null) mx = Math.max(mx, t.flat_kobo); } const cap = BFEE(1e12); return cap === mn ? naira(mn) : `${naira(mn)} to ${naira(cap)}`; };
 const FEE_TIERS_DEFAULT = [{upto_kobo:299999, flat_kobo:20000}, {upto_kobo:5000000, bps:800}, {upto_kobo:20000000, bps:900}, {upto_kobo:30000000, bps:1000}, {upto_kobo:null, bps:1019}];
 const feeTiers = () => { const t = settings().withdrawal_fee_tiers; return Array.isArray(t) && t.length ? t : FEE_TIERS_DEFAULT; };
 const pctTxt = bps => (bps / 100).toFixed(2).replace(/\.?0+$/, '') + '%';
@@ -741,7 +746,7 @@ function subCard(m){
   return `<div class="card">
     <div class="row">${tile(m)}<div class="grow"><h3>${esc(m.service)}</h3><p class="muted sm">${esc(m.plan)} · @${esc(m.host_username)}${order}</p></div>${pill}</div>
     <div class="dates"><div><span>Seat price</span><b class="num">${naira(m.amount_kobo)}</b></div><div><span>${upcoming ? 'Starts' : 'Started'}</span><b>${fmtShort(m.starts_at)}</b></div><div><span>Ends</span><b>${fmtShort(m.ends_at)}</b></div></div>
-    <p class="muted xs">Order <b>${esc(m.first_txn_ref || m.txn_ref || '')}</b> · paid ${naira(m.periods > 1 ? m.order_total_kobo : m.total_kobo)}${m.periods > 1 ? ` for ${lenWord(m.periods)}` : ''} (incl. ${naira(FEE())} fee)</p>
+    <p class="muted xs">Order <b>${esc(m.first_txn_ref || m.txn_ref || '')}</b> · paid ${naira(m.periods > 1 ? m.order_total_kobo : m.total_kobo)}${m.periods > 1 ? ` for ${lenWord(m.periods)}` : ''} (incl. ${naira(m.buyer_fee_kobo != null ? m.buyer_fee_kobo : FEE())} fee)</p>
     ${live && !upcoming ? `<div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div><p class="sm muted">${dl} day${dl === 1 ? '' : 's'} remaining${m.renewed && !ahead ? ' · <b style="color:var(--good)">renewed</b>' : ''}</p>` : ''}
     ${upcoming ? `<p class="sm muted">${ic('clock')} Your seat is reserved. It starts on <b>${fmtDate(m.starts_at)}</b>.</p>` : ''}
     ${ahead ? `<p class="sm" style="color:var(--good)">${ic('check')} Paid until <b>${fmtDate(m.paid_until)}</b>${m.months_ahead ? ` · ${m.months_ahead} more month${m.months_ahead === 1 ? '' : 's'} paid` : ''}</p>` : ''}
@@ -752,7 +757,7 @@ function subCard(m){
     ${live && m.ask_renew && !m.host_stopping ? `<div class="ask"><span><b>Your seat ends on ${fmtDate(until)}.</b> Will you renew it?</span>
       <div class="pair"><button class="btn primary sm" data-act="renewSheet" data-id="${m.id}">I will renew</button><button class="btn line sm" data-act="noRenew" data-id="${m.id}">I won't renew</button></div></div>` : ''}
     ${live && m.renew_choice === 'NO' ? `<p class="tip">You chose not to renew. Your seat ends on <b>${fmtDate(until)}</b>. <button class="link" data-act="undoNoRenew" data-id="${m.id}">I changed my mind</button></p>` : ''}
-    ${live && m.status === 'ACTIVE' && !m.host_stopping && m.tip_id ? `<label class="switch"><input type="checkbox" data-act2="autorenew" data-id="${m.id}" ${m.auto_renew ? 'checked' : ''}><span><b>Auto-renew my seat from my wallet balance when it expires</b><br><span class="muted xs">We renew it for ${lenWord(m.periods || 1)} when it ends, if your wallet has ${m.renew_price_kobo ? naira(m.renew_price_kobo * (m.periods || 1) + FEE()) : 'enough money'}. We remind you ${settings().reminder_days || 3} days before.</span></span></label>` : ''}
+    ${live && m.status === 'ACTIVE' && !m.host_stopping && m.tip_id ? `<label class="switch"><input type="checkbox" data-act2="autorenew" data-id="${m.id}" ${m.auto_renew ? 'checked' : ''}><span><b>Auto-renew my seat from my wallet balance when it expires</b><br><span class="muted xs">We renew it for ${lenWord(m.periods || 1)} when it ends, if your wallet has ${m.renew_price_kobo ? naira(m.renew_price_kobo * (m.periods || 1) + BFEE(m.renew_price_kobo * (m.periods || 1))) : 'enough money'}. We remind you ${settings().reminder_days || 3} days before.</span></span></label>` : ''}
     ${d && (d.status === 'OPEN' || d.status === 'IN_REVIEW') ? `<p class="tip">${who} reported a problem and our team is on it. Report status: <b>${d.status === 'OPEN' ? 'Open' : 'In review'}</b>. We'll notify you when it's sorted.</p>` : ''}
     ${d && d.resolution ? `<p class="tip">The report was resolved${d.resolution === 'REFUND' ? ' with a full refund' : d.resolution === 'PARTIAL_REFUND' ? ' with a partial refund' : ''}.</p>` : ''}
     <div class="wrap-row">
@@ -1021,7 +1026,7 @@ async function confirmSheet(id){
 }
 function jSync(){
   if (!J || !$('#j-sum')) return;
-  const l = J.l, n = J.months, days = n * l.duration_days, fee = l.buyer_fee_kobo, total = l.seat_kobo * n + fee;
+  const l = J.l, n = J.months, days = n * l.duration_days, fee = BFEE(l.seat_kobo * n), total = l.seat_kobo * n + fee;
   const st = startAt(J.start), end = new Date(st.getTime() + days * DAY);
   $('#j-end').textContent = fmtDate(end);
   $('#j-sum').innerHTML = `<div><span>Price</span><b class="num">${naira(l.seat_kobo)}${per(l.duration_days)}</b></div>
@@ -1250,13 +1255,13 @@ function feeCalcSheet(){
     <div class="kv" id="fc-buy-out"></div>
     <div class="field"><label for="fc-wd">Amount you want to withdraw (₦)</label><input id="fc-wd" inputmode="decimal" placeholder="e.g. 5000"></div>
     <div class="kv" id="fc-wd-out"></div>
-    <p class="muted xs">Paying for a seat costs a flat ${naira(FEE())} fee. A withdrawal fee comes off each withdrawal and depends on the amount: ${esc(feeText())}. Deposits are free. Minimum deposit ${naira(settings().min_topup_kobo)}, minimum withdrawal ${naira(settings().min_withdrawal_kobo)}.</p></div>`);
+    <p class="muted xs">Paying for a seat adds a service fee (${bfeeRange()}, shown before you pay). A withdrawal fee comes off each withdrawal and depends on the amount: ${esc(feeText())}. Deposits are free. Minimum deposit ${naira(settings().min_topup_kobo)}, minimum withdrawal ${naira(settings().min_withdrawal_kobo)}.</p></div>`);
   calcFees();
 }
 function calcFees(){
   const b = $('#fc-buy'), w = $('#fc-wd'); if (!b || !w) return;
   const pk = toKobo(b.value), wk = toKobo(w.value);
-  $('#fc-buy-out').innerHTML = pk > 0 ? `<div><span>Seat price</span><b class="num">${naira(pk)}</b></div><div><span>Fee</span><b class="num">${naira(FEE())}</b></div><div class="total"><span>You pay</span><b class="num">${naira(pk + FEE())}</b></div>` : '';
+  $('#fc-buy-out').innerHTML = pk > 0 ? `<div><span>Seat price</span><b class="num">${naira(pk)}</b></div><div><span>Fee</span><b class="num">${naira(BFEE(pk))}</b></div><div class="total"><span>You pay</span><b class="num">${naira(pk + BFEE(pk))}</b></div>` : '';
   const min = settings().min_withdrawal_kobo;
   $('#fc-wd-out').innerHTML = wk > 0 ? (wk < min ? `<div><span>Minimum withdrawal</span><b>${naira(min)}</b></div>` : `<div><span>Withdraw</span><b class="num">${naira(wk)}</b></div><div><span>Fee</span><b class="num">−${naira(WFEE(wk))}</b></div><div class="total"><span>You receive</span><b class="num">${naira(wk - WFEE(wk))}</b></div>`) : '';
 }
@@ -1542,10 +1547,10 @@ function renewSheet(id){
 }
 function rnSync(){
   if (!RN || !$('#rn-sum')) return;
-  const m = RN.m, n = RN.months, total = m.renew_price_kobo * n + FEE(), from = new Date(Math.max(ts(m.paid_until || m.ends_at), Date.now()));
+  const m = RN.m, n = RN.months, total = m.renew_price_kobo * n + BFEE(m.renew_price_kobo * n), from = new Date(Math.max(ts(m.paid_until || m.ends_at), Date.now()));
   const to = new Date(from.getTime() + n * (m.duration_days || 30) * DAY), w = bal().wallet_kobo || 0, short = total - w, st = settings();
   $('#rn-sum').innerHTML = `<div><span>New period</span><b>${fmtDate(from)} – ${fmtDate(to)}</b></div><div><span>Seat (${n} × ${naira(m.renew_price_kobo)})</span><b class="num">${naira(m.renew_price_kobo * n)}</b></div>
-    <div><span>Transaction fee</span><b class="num">${naira(FEE())}</b></div><div class="total"><span>Total</span><b class="num">${naira(total)}</b></div>`;
+    <div><span>Transaction fee</span><b class="num">${naira(BFEE(m.renew_price_kobo * n))}</b></div><div class="total"><span>Total</span><b class="num">${naira(total)}</b></div>`;
   $('#rn-pay').innerHTML = short <= 0
     ? `<button class="btn primary block" data-act="renewNow" data-id="${m.tip_id || m.id}">Renew · pay ${naira(total)} from wallet</button><p class="muted xs" style="text-align:center">Wallet: ${naira(w)}</p>`
     : (cardOn() || st.manual_funding)
