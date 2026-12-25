@@ -1090,6 +1090,7 @@ function proratedSheet(l, q){
   openSheet('Confirm your seat', `
     <div class="row">${tile(l)}<div class="grow"><h3>${esc(l.service)}</h3><p class="muted sm">${esc(l.plan)} · @${esc(l.host_username)}${l.host_verified ? ' ✓' : ''} · ${a.label} · ${l.seats_available} of ${l.seats_total} available seats</p></div></div>
     <div class="kv" id="p-sum"></div>
+    <div id="p-supnote"></div>
     <label class="check" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="p-next" data-act="pnext"><span><b>Also pay for next month</b><br><small class="muted" id="p-nextnote"></small></span></label>
     ${contact}
     <div class="tip" id="p-agree-box"><label class="check" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="p-agree" data-act="pagree"><span class="xs" id="p-agree-text"></span></label></div>
@@ -1106,9 +1107,16 @@ function pSync(){
   if (!PJ || !$('#p-sum')) return;
   const q = PJ.q, l = PJ.l;
   $('#p-nextnote').textContent = `Adds ${naira(q.next_month_kobo)} so your seat continues without a break.`;
+  const sup = $('#p-supnote');
+  if (sup){
+    const wa = waUrl(), msg = `Hi SplitSub, I want to join ${l.service} (${l.plan}). It renews on ${fmtDate(q.renewal_date)} (${q.days_left} days left). Can you help me adjust the price?`;
+    sup.innerHTML = q.full_price
+      ? `<p class="tip" style="margin:0"><b>${q.days_left} days left in this cycle.</b> A part price starts when ${q.full_days || 15} days or fewer are left, so this seat is the full price. Think the price should be different? ${wa ? `<a href="${esc(wa + (wa.includes('?') ? '&' : '?') + 'text=' + encodeURIComponent(msg))}" target="_blank" rel="noopener"><b>Contact support to adjust the price</b></a>` : `<a href="#" data-act="tickets"><b>Contact support to adjust the price</b></a>`}.</p>`
+      : `<p class="muted xs" style="margin:0">Part price for the ${q.days_left} day${q.days_left === 1 ? '' : 's'} left in this cycle.</p>`;
+  }
   const cyc = ({MONTHLY:'Monthly', QUARTERLY:'Every 3 months', YEARLY:'Yearly'})[q.billing_cycle] || 'Monthly';
   $('#p-sum').innerHTML = `<div><span>Seat price</span><b class="num">${naira(q.seat_kobo)}${per(l.duration_days)}</b></div>
-    <div><span>This cycle (${q.days_left} day${q.days_left === 1 ? '' : 's'} left)</span><b class="num">${naira(q.this_cycle_kobo)}</b></div>
+    <div><span>${q.full_price ? `This cycle (full price, renews in ${q.days_left} days)` : `This cycle (${q.days_left} day${q.days_left === 1 ? '' : 's'} left)`}</span><b class="num">${naira(q.this_cycle_kobo)}</b></div>
     ${PJ.next ? `<div><span>Next month</span><b class="num">${naira(q.next_month_kobo)}</b></div>` : ''}
     <div><span>Service fee</span><b class="num">${naira(q.fee_kobo)}</b></div>
     <div><span>Billing Cycle</span><b>${cyc}</b></div>
