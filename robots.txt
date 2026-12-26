@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /admin/
+Disallow: /shared/
 
 Sitemap: https://splitsub.app/sitemap.xml
