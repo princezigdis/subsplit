@@ -1027,7 +1027,12 @@ async function listingSheet(id){
     ${l.note ? `<p class="tip">Listing note: ${esc(l.note)}</p>` : ''}${l.review_note ? `<p class="tip">Last review note: ${esc(l.review_note)}</p>` : ''}
     ${actions.length ? `<div class="field"><label for="rv-note">Note to host (required to reject)</label><textarea id="rv-note"></textarea></div>
       <div class="wrap-row">${actions.map(a => `<button class="btn ${label[a][0]}" data-act="review" data-id="${l.id}" data-v="${a}" ${['REJECT','SUSPEND','EXPIRE'].includes(a) ? `data-confirm="Tap again to ${label[a][1].toLowerCase()}"` : ''}>${label[a][1]}</button>`).join('')}</div>` : ''}
-    ${l.members.length ? `<h3>Members</h3><div class="rows">${l.members.map(m => `<div><span class="grow">@${esc(m.buyer)}${m.periods > 1 ? ` · month ${m.period_no}/${m.periods}` : ''}<br><span class="muted xs">${esc(m.contact || '')} · ${fmtD(m.starts_at)} – ${fmtD(m.ends_at)} · ${m.escrow.toLowerCase()}${m.auto_renew ? ' · auto-renew' : ''}</span></span>${pill(MST, m.status)}</div>`).join('')}</div>` : ''}`);
+    ${l.members.length ? `<h3>Members</h3><div class="rows">${l.members.map(m => `<div><span class="grow">@${esc(m.buyer)}${m.periods > 1 ? ` · month ${m.period_no}/${m.periods}` : ''}<br><span class="muted xs">${esc(m.contact || '')} · ${fmtD(m.starts_at)} – ${fmtD(m.ends_at)} · ${m.escrow.toLowerCase()}${m.auto_renew ? ' · auto-renew' : ''}</span></span>${pill(MST, m.status)}</div>`).join('')}</div>` : ''}
+    <form class="card form" id="f-lrenew" data-id="${id}" novalidate><h3>Renewal date</h3>
+      <div class="field"><label for="lr-date">Host's next renewal</label><input id="lr-date" type="date" value="${l.host_paid_until ? new Date(l.host_paid_until).toLocaleDateString('en-CA', {timeZone:'Africa/Lagos'}) : ''}"><small>After today and within one billing cycle. Seats members already paid for keep their own dates.</small></div>
+      <button class="btn soft" type="submit">Save date</button></form>
+    <div class="card form"><h3>Delete listing</h3><p class="tip warn">If nobody ever paid, it is erased for good. If it has payments, it leaves the market and your lists, money records are kept, and current members keep their seat until it ends (no auto-renewal). This cannot be undone here.</p>
+      <button class="btn danger" type="button" data-act="ldelete" data-id="${id}" data-confirm="Tap again to delete">Delete listing</button></div>`);
 }
 /* ---------- admin adds a listing under their own account (proof upload, live at once) ---------- */
 const AL = {plan:null};
@@ -1242,6 +1247,7 @@ document.addEventListener('click', async e => {
     case 'svc': serviceSheet(id); break;
     case 'plan': planSheet(id, el.dataset.s); break;
     case 'listing': listingSheet(id); break;
+    case 'ldelete': run(el, () => API.rpc('admin_remove_listing', {p_id:id}), 'Listing deleted.'); break;
     case 'addlisting': addListingSheet(); break;
     case 'membership': membershipSheet(id); break;
     case 'ticket': ticketSheet(id); break;
@@ -1359,6 +1365,7 @@ document.addEventListener('submit', async e => {
       if (!btn.dataset.armed){ btn.dataset.armed = '1'; const o = btn.innerHTML; btn.textContent = btn.dataset.confirm; setTimeout(() => { if (btn.isConnected){ delete btn.dataset.armed; btn.innerHTML = o; } }, 3500); break; }
       run(btn, async () => { const r = await API.rpc('admin_credit_all', {p_amount_kobo:toKobo(val('ca-amt')), p_reason:val('ca-why'), p_confirm:val('ca-confirm').trim()}); toast(`Credited ${r.users} user(s), ${naira(r.total_kobo)} in total.`); }, 'Everyone was credited.'); break; }
     case 'f-usearch': filter.q = val('u-q'); show('users', true); break;
+    case 'f-lrenew': if (!val('lr-date')){ toast('Choose a date.'); break; } run(btn, () => API.rpc('admin_set_renewal_date', {p_id:f.dataset.id, p_date:val('lr-date')}), 'Renewal date changed.'); break;
     case 'f-hsearch': filter.hq = val('h-q'); show('hosts', true); break;
     case 'f-user': run(btn, () => API.rpc('admin_update_user', {p_id:f.dataset.id, p_status:val('u-status'), p_verified:chk('u-ver'), p_is_admin:chk('u-admin'), p_note:val('u-note')}), 'User updated.'); break;
     case 'f-adjust': {
