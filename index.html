@@ -2218,6 +2218,9 @@ async function handlePaymentReturn(){
   }
 }
 
+// saves plan logos on the phone (see sw.js); the site works the same if this is not supported
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+
 (async function start(){
   if (!API.configured){
     app.innerHTML = `<div class="center-screen"><div class="empty" style="max-width:440px"><b>SplitSub is not connected yet</b><span>Open <b>config.js</b> and add your Supabase URL and publishable key. See the setup guide.</span></div></div>`;
