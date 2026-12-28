@@ -787,7 +787,27 @@ async function chatSheet(mid){
     <form class="form" id="f-achat" data-id="${mid}" novalidate><div class="field"><label for="ac-body">Message to buyer and host</label><textarea id="ac-body" maxlength="2000"></textarea></div><button class="btn primary" type="submit">Send as support</button></form>
     <div class="wrap-row"><button class="btn sm soft" data-act="findtx" data-v="${esc(o.txn_ref || '')}">Full transaction view</button>${o.dispute ? `<button class="btn sm line" data-act="go" data-v="disputes">Go to disputes</button>` : ''}</div>`);
   const b = $('#achat-box'); if (b) b.scrollTop = b.scrollHeight;
+  clearInterval(ACHAT.timer);
+  let seen = JSON.stringify(c.messages);
+  ACHAT.timer = setInterval(async () => {
+    const box = $('#achat-box'), form = $('#f-achat');
+    if ($('#sheet').hidden || !box || !form || form.dataset.id !== String(mid)){ clearInterval(ACHAT.timer); return; }
+    if (document.hidden) return;
+    try {
+      const n = await API.rpc('admin_order_chat', {p_membership:mid}), now = JSON.stringify(n.messages);
+      if (now !== seen && box.isConnected){ seen = now; const near = box.scrollHeight - box.scrollTop - box.clientHeight < 80; box.innerHTML = n.messages.map(achatMsg).join(''); if (near) box.scrollTop = box.scrollHeight; }
+    } catch(e){}
+  }, 4000);
 }
+const ACHAT = {timer:null, list:''};
+// the Messages page picks up new chats by itself
+setInterval(async () => {
+  if (page !== 'chats' || document.hidden || !$('#sheet').hidden || !$('#f-csearch') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)) return;
+  try {
+    const html = await PAGE.chats(), now = JSON.stringify(cache.chats);
+    if (page === 'chats' && $('#sheet').hidden && now !== ACHAT.list){ ACHAT.list = now; const y = window.scrollY; app.innerHTML = shell(html); window.scrollTo(0, y); }
+  } catch(e){}
+}, 10000);
 async function proofSheet(id){
   const h = cache.proofs.find(x => x.id === id); if (!h) return;
   openSheet(`${esc(h.service)} · ${esc(h.plan)}`, `

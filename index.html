@@ -1288,14 +1288,15 @@ async function chatSheet(mid, keepScroll){
     <p class="muted xs">SplitSub support can read this chat and step in if needed. Never share passwords for other accounts.</p>`);
   const box = $('#chat-box'); box.scrollTop = box.scrollHeight;
   CHAT.last = c.messages.length ? c.messages[c.messages.length - 1].id : 0; CHAT.count = c.messages.length;
-  CHAT.timer = setInterval(async () => {
+  CHAT.tick = async () => {
     if ($('#sheet').hidden || CHAT.id !== mid || !$('#chat-box')){ stopChat(); return; }
     try {
       const n = await API.rpc('order_chat', {p_membership:mid}), last = n.messages.length ? n.messages[n.messages.length - 1].id : 0;
-      if (!CHAT.edit && (last !== CHAT.last || n.messages.length !== CHAT.count) && $('#chat-box')){ CHAT.last = last; const b = $('#chat-box'); b.innerHTML = chatHTML(n.messages); b.scrollTop = b.scrollHeight; }
+      if (!CHAT.edit && (last !== CHAT.last || n.messages.length !== CHAT.count) && $('#chat-box')){ CHAT.last = last; const b = $('#chat-box'), near = b.scrollHeight - b.scrollTop - b.clientHeight < 80; b.innerHTML = chatHTML(n.messages); if (near) b.scrollTop = b.scrollHeight; }
       CHAT.count = n.messages.length;
     } catch(e){}
-  }, 7000);
+  };
+  CHAT.timer = setInterval(() => { if (!document.hidden) CHAT.tick(); }, 4000);
 }
 
 /* ---------- receipts (PDF made in the browser; print view as backup) ---------- */
@@ -2002,6 +2003,28 @@ async function restoreDraft(d){
   Object.entries(d.v || {}).forEach(([id, val]) => { const el = $('#' + id); if (el) el.value = val; });
   if (!$('#sheet').hidden) toast('Your form is back. Choose the picture again (from Gallery, not Camera).');
 }
+
+/* New messages, new orders and the red badges arrive without reopening the site. */
+const LIVE = {busy:false, sig:'', stale:false};
+async function liveSync(){
+  if (!S.me || document.hidden || LIVE.busy) return;
+  LIVE.busy = true;
+  try {
+    const [me, orders] = await Promise.all([API.rpc('my_overview'), API.rpc('my_orders')]);
+    const sig = JSON.stringify([me.unread, me.unread_chats, (orders || []).map(o => [o.id, o.unread, o.last_message_at, o.order_status])]);
+    if (sig !== LIVE.sig){
+      const fresh = (orders || []).some(o => !S.orders.some(x => x.id === o.id));
+      if (fresh) await loadAll(); else { S.me = me; S.orders = orders; S.notes = await API.rpc('my_notifications'); }
+      LIVE.sig = sig; LIVE.stale = true;
+      const head = $('header.top'); if (head) head.outerHTML = topBar();
+    }
+    if (LIVE.stale && UI.tab === 'mysubs' && $('#sheet').hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)){
+      const y = window.scrollY; render(); window.scrollTo(0, y); LIVE.stale = false;
+    }
+  } catch(e){} finally { LIVE.busy = false; }
+}
+setInterval(liveSync, 10000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (CHAT.timer) CHAT.tick(); liveSync(); });
 
 async function uploadProof(listingId, file){
   if (!file) return '';
