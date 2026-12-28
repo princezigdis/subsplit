@@ -993,7 +993,7 @@ function openSheet(title, body){
   $('#sheet-box').innerHTML = `<span class="grab"></span><div class="row between"><h2>${title}</h2><button class="x" data-act="close" aria-label="Close">${ic('x')}</button></div>${body}`;
   $('#sheet').hidden = false; document.body.style.overflow = 'hidden'; $('#sheet-box').scrollTop = 0;
 }
-function closeSheet(){ if (typeof stopChat === 'function') stopChat(); if (typeof MT !== 'undefined') clearInterval(MT); $('#sheet').hidden = true; document.body.style.overflow = ''; }
+function closeSheet(){ dropDraft(); if (typeof stopChat === 'function') stopChat(); if (typeof MT !== 'undefined') clearInterval(MT); $('#sheet').hidden = true; document.body.style.overflow = ''; }
 let toastT;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 4200); }
 function needAuth(){ if (!S.me){ authSheet(); return true; } return false; }
@@ -1969,6 +1969,40 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
 
+/* Low-memory phones can restart the page while the picture picker is open. Remember the form and reopen it.
+   Login details are never saved here. */
+const DRAFT_KEY = 'subsplit-draft';
+function dropDraft(){ try { localStorage.removeItem(DRAFT_KEY); } catch(e){} }
+function saveDraft(input){
+  const f = input.closest('form'); if (!f || !API.user) return;
+  const v = id => ($('#' + id) || {}).value || '';
+  const d = {at:Date.now(), uid:API.user.id, form:f.id, id:f.dataset.id || ''};
+  if (f.id === 'f-create'){
+    hSave();
+    const s = S.catalog.services.find(x => x.id === H.service), p = s && s.plans.find(x => x.id === H.plan);
+    d.h = {...H, access: p && p.access_type !== 'LOGIN' ? H.access : ''}; d.v = {'h-proofnote':v('h-proofnote')};
+  } else if (f.id === 'f-submit') d.v = {'s-note':v('s-note')};
+  else if (f.id === 'f-mdsupport') d.v = {'md-name':v('md-name'), 'md-note':v('md-note')};
+  else return;
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch(e){}
+}
+document.addEventListener('click', e => { if (e.target && e.target.type === 'file') saveDraft(e.target); }, true);
+function readDraft(){ try { return JSON.parse(localStorage.getItem(DRAFT_KEY)); } catch(e){ return null; } }
+async function restoreDraft(d){
+  if (!d || !API.user || d.uid !== API.user.id || Date.now() - d.at > 30 * 60 * 1000) return;
+  if (d.form === 'f-create'){
+    const s = S.catalog.services.find(x => x.id === d.h.service);
+    if (!s || !s.plans.some(x => x.id === d.h.plan)) return;
+    Object.assign(H, d.h); UI.tab = 'mysubs'; render(); renderCreate();
+  } else if (d.form === 'f-submit'){
+    if (!S.hosting.some(x => x.id === d.id)) return;
+    UI.tab = 'mysubs'; render(); await manageSheet(d.id);
+  } else if (d.form === 'f-mdsupport') await mdSupportSheet(d.id);
+  else return;
+  Object.entries(d.v || {}).forEach(([id, val]) => { const el = $('#' + id); if (el) el.value = val; });
+  if (!$('#sheet').hidden) toast('Your form is back. Choose the picture again (from Gallery, not Camera).');
+}
+
 async function uploadProof(listingId, file){
   if (!file) return '';
   if (file.size > 5 * 1024 * 1024) throw new Error('The proof file is bigger than 5 MB. Please use a smaller screenshot.');
@@ -2136,6 +2170,7 @@ async function handlePaymentReturn(){
     return;
   }
   const back = API.consumeAuthRedirect();
+  const draft = readDraft();
   { const rq = new URLSearchParams(location.search).get('ref'); if (rq){ PENDING_REF = rq.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12); history.replaceState(null, '', location.pathname); } }
   await refresh();
   setTimeout(() => { trackVisit(false); if (S.me) trackVisit(true); }, 800);
@@ -2146,6 +2181,7 @@ async function handlePaymentReturn(){
   await handlePaymentReturn();
   const plan = new URLSearchParams(location.search).get('plan') || new URLSearchParams(location.search).get('listing');
   if (plan){ history.replaceState(null, '', location.pathname); UI.tab = 'explore'; render(); detailSheet(plan); }
+  else if (!back) await restoreDraft(draft);
 })();
 </script>
 </body>
