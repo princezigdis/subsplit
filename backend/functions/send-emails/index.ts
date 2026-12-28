@@ -1,22 +1,11 @@
-// =====================================================================
-//  SplitSub Edge Function: send-emails
-//  Sends the branded emails queued by the database (email_outbox):
-//  purchase confirmation, host new-order, payment confirmation,
-//  withdrawal status, dispute, expiry reminder, subscription request
-//  added, referral rewards, admin credit.
-//  Called every 5 minutes by the database (pg_cron) with a private token.
-//  Deployed with "Verify JWT" OFF; it checks the token itself.
-//
-//  Secrets (Edge Functions -> Secrets):
-//    RESEND_API_KEY   from resend.com  (free plan is enough to start)
-//    EMAIL_FROM       e.g.  SplitSub <hello@yourdomain.com>
-//                     (until you own a domain: SplitSub <onboarding@resend.dev>)
-//    SITE_URL         your customer site (used for the button + logo)
-//  Emails never contain passwords or access details.
-// =====================================================================
+// SplitSub Edge Function: send-emails
+// Sends the branded emails queued by the database (email_outbox).
+// Called every minute by pg_cron with a private token. Deployed with Verify JWT OFF; it checks the token itself.
+// Secrets: RESEND_API_KEY, EMAIL_FROM (e.g. SplitSub <hello@splitsub.app>), SITE_URL, BREVO_API_KEY (backup sender).
 const env = (k: string, d = "") => Deno.env.get(k) ?? d;
 const SUPABASE_URL = env("SUPABASE_URL");
 const RESEND = env("RESEND_API_KEY");
+const BREVO = env("BREVO_API_KEY").trim();
 const FROM = env("EMAIL_FROM", "SplitSub <onboarding@resend.dev>");
 const SITE = env("SITE_URL").replace(/\/?$/, "/");
 
@@ -52,6 +41,10 @@ const HEADINGS: Record<string, string> = {
   LISTING_REJECTED: "Listing needs changes", LISTING_SUSPENDED: "Listing suspended", REFERRAL_REWARD: "You earned a reward",
   REQUEST_ADDED: "Good news: it's now on SplitSub", REQUEST_DECLINED: "About your request", ADMIN_CREDIT: "Money added to your wallet",
   ADJUSTMENT: "Wallet update", SUPPORT_REPLY: "Support replied", ADMIN_ALERT: "Admin alert",
+  UNREAD_MESSAGE: "You have an unread message", ACCESS_REQUEST: "A member needs your help", ORDER_COMPLETED: "Order completed",
+  PROOF_APPROVED: "Proof approved", PROOF_REJECTED: "Proof needs changes", HOST_RENEW_ASK: "Will you keep sharing?",
+  HOST_NOT_RENEWING: "A host is not renewing", AUTO_RENEW_FAILED: "Auto-renew did not go through", SEAT_MOVED: "Your seat was moved",
+  MOVE_PAYMENT: "Action needed on your seat", CREATOR_PAYOUT: "Creator payout update",
 };
 
 function html(type: string, subject: string, body: string) {
@@ -68,6 +61,46 @@ function html(type: string, subject: string, body: string) {
 </td></tr></table></td></tr></table></body></html>`;
 }
 
+// Personal letters (written by the founder, one person at a time): plain look, no banner or button, replies go to support.
+const LETTERS = new Set(["INVESTOR_PROPOSAL"]);
+const REPLY_TO = "support@splitsub.app";
+function letterHtml(body: string) {
+  const paras = body.split(/\n{2,}/).map((p) =>
+    `<p style="margin:0 0 14px">${esc(p).replace(/https:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`).replace(/\n/g, "<br>")}</p>`).join("\n");
+  return `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${paras}</body></html>`;
+}
+
+type Mail = { from: string; to: string[]; subject: string; html: string; text: string; reply_to?: string };
+function message(m: { to: string; type: string; subject: string; body: string }): Mail {
+  if (LETTERS.has(m.type)) {
+    return { from: FROM, to: [m.to], reply_to: REPLY_TO, subject: m.subject, html: letterHtml(m.body), text: m.body };
+  }
+  return { from: FROM, to: [m.to], subject: `SplitSub · ${m.subject}`, html: html(m.type, m.subject, m.body), text: `${m.subject}\n\n${m.body}\n\n${SITE}` };
+}
+
+async function viaBrevo(mail: Mail) {
+  const f = mail.from.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+  const sender = f ? { name: f[1] || "SplitSub", email: f[2] } : { name: "SplitSub", email: mail.from.trim() };
+  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST", headers: { "api-key": BREVO, "Content-Type": "application/json" },
+    body: JSON.stringify({ sender, to: mail.to.map((email) => ({ email })), subject: mail.subject, htmlContent: mail.html, textContent: mail.text,
+      ...(mail.reply_to ? { replyTo: { email: mail.reply_to } } : {}) }),
+  });
+  if (!r.ok) throw new Error(("Brevo: " + await r.text()).slice(0, 200));
+}
+
+// Resend first. Brevo takes over only when Resend refuses because of a limit (nothing was sent), so nobody gets two copies.
+async function send(mail: Mail) {
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { Authorization: `Bearer ${RESEND}`, "Content-Type": "application/json" },
+    body: JSON.stringify(mail),
+  });
+  if (r.ok) return "resend";
+  const err = (await r.text()).slice(0, 200);
+  if (BREVO && (r.status === 429 || /quota/i.test(err))) { await viaBrevo(mail); return "brevo"; }
+  throw new Error(err);
+}
+
 Deno.serve(async (req: Request) => {
   const token = req.headers.get("x-cron-token") || "";
   let ok = false;
@@ -76,18 +109,15 @@ Deno.serve(async (req: Request) => {
   if (!RESEND) return new Response(JSON.stringify({ configured: false, note: "RESEND_API_KEY is not set, emails stay queued." }), { headers: { "Content-Type": "application/json" } });
 
   const items: Array<{ id: number; to: string; type: string; subject: string; body: string }> = await rpc("email_claim", { p_limit: 25 });
-  let sent = 0, failed = 0;
+  let sent = 0, failed = 0, backup = 0;
   for (const m of items) {
     try {
-      const r = await fetch("https://api.resend.com/emails", {
-        method: "POST", headers: { Authorization: `Bearer ${RESEND}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: FROM, to: [m.to], subject: `SplitSub · ${m.subject}`, html: html(m.type, m.subject, m.body), text: `${m.subject}\n\n${m.body}\n\n${SITE}` }),
-      });
-      if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+      if ((await send(message(m))) === "brevo") backup++;
       await rpc("email_mark", { p_id: m.id, p_ok: true, p_err: "" }); sent++;
     } catch (e) {
       await rpc("email_mark", { p_id: m.id, p_ok: false, p_err: (e as Error).message }); failed++;
     }
   }
-  return new Response(JSON.stringify({ configured: true, sent, failed }), { headers: { "Content-Type": "application/json" } });
+  console.log(JSON.stringify({ sent, failed, backup }));
+  return new Response(JSON.stringify({ configured: true, sent, failed, backup }), { headers: { "Content-Type": "application/json" } });
 });
