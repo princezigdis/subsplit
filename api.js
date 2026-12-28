@@ -131,8 +131,10 @@
     rpc(fn, args) { return authed('/rest/v1/rpc/' + fn, { body: args || {} }); },
     fn(name, body) { return authed('/functions/v1/' + name, { body: body || {} }); },
     upload(bucket, path, file, upsert) {
-      return authed('/storage/v1/object/' + bucket + '/' + enc(path),
-        { body: file, json: false, headers: { 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': upsert === false ? 'false' : 'true' } });
+      const headers = { 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': upsert === false ? 'false' : 'true' };
+      // logos and banners get a new file name on every upload, so phones may keep them
+      if (bucket === 'promo-banners') headers['cache-control'] = 'max-age=31536000';
+      return authed('/storage/v1/object/' + bucket + '/' + enc(path), { body: file, json: false, headers });
     },
     publicUrl(bucket, path) { return BASE + '/storage/v1/object/public/' + bucket + '/' + enc(path); },
     async signedUrl(bucket, path, seconds) {

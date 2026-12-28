@@ -460,7 +460,7 @@ const signedIn = () => !!S.me;
 const bal = () => (S.me && S.me.balances) || {};
 
 /* ---------- loading ---------- */
-function readPubCache(){ try { const j = JSON.parse(localStorage.getItem('subsplit-pub') || 'null'); return j && j.c && j.l && Date.now() - j.t < 6 * 3600e3 ? j : null; } catch(e){ return null; } }
+function readPubCache(){ try { const j = JSON.parse(localStorage.getItem('subsplit-pub') || 'null'); return j && j.c && j.l && Date.now() - j.t < 24 * 3600e3 ? j : null; } catch(e){ return null; } }
 function writePubCache(c, l){ try { localStorage.setItem('subsplit-pub', JSON.stringify({t: Date.now(), c, l})); } catch(e){} }
 async function loadAll(){
   // Signed-in people: release any escrow that is due FIRST so their balances are right on the very first screen.
@@ -468,6 +468,9 @@ async function loadAll(){
   // The public list comes from a copy kept at Cloudflare's nearby servers (fast); if that is ever unavailable, it comes straight from the database.
   const direct = () => Promise.all([API.rpc('public_catalog'), API.rpc('explore_listings')]);
   const pub = fetch('/pub-data', {cache: 'no-store'}).then(r => r.ok ? r.json() : Promise.reject()).then(j => (j && j.c && j.c.settings && Array.isArray(j.l)) ? [j.c, j.l] : Promise.reject()).catch(direct);
+  // Show the plans saved from the last visit straight away, then bring everything up to date.
+  const saved = !S.catalog ? readPubCache() : null;
+  if (saved){ S.catalog = saved.c; S.listings = saved.l; S.booting = !!API.user; render(); }
   let mine = null;
   if (API.user){
     // Everything loads at the same time (one round trip). If an escrow was due and has just been released,
@@ -478,19 +481,19 @@ async function loadAll(){
       .then(([n, d]) => (n > 0 ? fetchMine() : d))
       .catch(async e => { if (e.status === 401 || e.status === 403) { API.forgetSession(); return null; } throw e; });
   }
-  const saved = (!API.user && !S.catalog) ? readPubCache() : null;
-  if (saved){
-    // Returning visitor: show the saved list now, then quietly bring it up to date.
+  if (saved && !API.user){
+    // Returning visitor: the saved list is already on screen; quietly bring it up to date.
     cat = saved.c; list = saved.l;
     pub.then(([c, l]) => { writePubCache(c, l); if (JSON.stringify([c, l]) !== JSON.stringify([saved.c, saved.l])){ S.catalog = c; S.listings = l; const q = document.getElementById('q'); if ($('#sheet').hidden && !(q && document.activeElement === q)) render(); } }).catch(() => {});
   } else {
     [cat, list] = await pub;
-    if (!API.user) writePubCache(cat, list);
+    writePubCache(cat, list);   // public plan list only: nothing about the account is saved
   }
   S.catalog = cat; S.listings = list;
   const m = mine ? await mine : null;
   S.arCount = 0;
   if (m && m[2] && m[2].length){ try { S.arCount = await API.rpc('host_pending_access_count'); } catch(e){ S.arCount = 0; } }
+  S.booting = false;
   if (m){ [S.me, S.subs, S.hosting, S.wallet, S.notes, S.orders, S.requests, S.refs, S.creator] = m; }
   else { S.me = null; S.subs = []; S.hosting = []; S.wallet = null; S.notes = []; S.orders = []; S.requests = []; S.refs = null; S.creator = null; }
 }
@@ -670,7 +673,7 @@ function topBar(){
     ? `<button class="icon-btn" data-act="inbox" aria-label="Messages">${ic('chat')}${chats ? `<span class="dotn">${chats > 9 ? '9+' : chats}</span>` : ''}</button>
        <button class="icon-btn" data-act="notes" aria-label="Notifications">${ic('bell')}${unread ? `<span class="dotn">${unread > 9 ? '9+' : unread}</span>` : ''}</button>
        <button class="icon-btn" data-act="help" aria-label="Help">${ic('help')}</button>`
-    : `<button class="icon-btn" data-act="help" aria-label="Help">${ic('help')}</button><button class="btn primary sm" data-act="auth">Sign in</button>`;
+    : `<button class="icon-btn" data-act="help" aria-label="Help">${ic('help')}</button>${S.booting ? '' : '<button class="btn primary sm" data-act="auth">Sign in</button>'}`;
   return `<header class="top"><div class="top-in">
     <button class="logo" data-act="tab" data-v="explore" aria-label="${esc(settings().site_name)} home">${LOGO}<span class="wordmark">${wordmark(settings().site_name)}</span></button>
     <div class="row" style="gap:8px">${right}</div></div></header>`;
@@ -996,7 +999,7 @@ function openSheet(title, body){
 function closeSheet(){ dropDraft(); if (typeof stopChat === 'function') stopChat(); if (typeof MT !== 'undefined') clearInterval(MT); $('#sheet').hidden = true; document.body.style.overflow = ''; }
 let toastT;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 4200); }
-function needAuth(){ if (!S.me){ authSheet(); return true; } return false; }
+function needAuth(){ if (S.booting){ toast('Just a moment, your account is still loading.'); return true; } if (!S.me){ authSheet(); return true; } return false; }
 
 async function detailSheet(id){
   let l;
@@ -1799,7 +1802,8 @@ function render(){
     document.title = settings().site_name || 'SplitSub'; return;
   }
   const notice = settings().notice ? `<div class="notice">${esc(settings().notice)}</div>` : '';
-  app.innerHTML = topBar() + `<main class="shell">${notice}${VIEWS[UI.tab]()}</main>` + nav();
+  const view = S.booting && UI.tab !== 'explore' ? '<div class="empty"><span>Loading your account…</span></div>' : VIEWS[UI.tab]();
+  app.innerHTML = topBar() + `<main class="shell">${notice}${view}</main>` + nav();
   document.title = settings().site_name || 'SplitSub';
   saveUI();
 }
