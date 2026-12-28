@@ -147,6 +147,13 @@ a{color:var(--brand-strong)}
 .list{display:grid;gap:12px}
 .card{background:var(--surface);border-radius:var(--r-lg);padding:18px;box-shadow:var(--shadow);display:grid;gap:12px;min-width:0}
 .card.tap{cursor:pointer}
+.hscroll{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin-inline:-16px;padding:4px 16px 12px;scroll-padding-inline:16px;min-width:0}
+.hscroll::-webkit-scrollbar{display:none}
+.hscroll>.card{flex:0 0 86%;max-width:360px;scroll-snap-align:start;align-content:start}
+.card.sold{position:relative}
+.stamp{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%) rotate(-12deg);border:4px solid currentColor;border-radius:12px;padding:6px 18px;font:800 26px var(--f-display);letter-spacing:.14em;white-space:nowrap;color:var(--bad);opacity:.28;pointer-events:none}
+.so{color:var(--bad)}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
 .card h3{font-size:17px;line-height:1.25}
 .tile{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font:800 19px var(--f-display);flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06);overflow:hidden}
 .tile img{width:100%;height:100%;object-fit:cover}
@@ -443,7 +450,7 @@ const hostTag = l => `<span class="host">${hostPic(l.host_avatar, 20)}@${esc(l.h
 
 /* ---------- state ---------- */
 let S = {catalog:null, listings:[], me:null, subs:[], hosting:[], wallet:null, notes:[], tickets:null, orders:[], requests:[], refs:null, creator:null};
-const UI = {tab:'explore', cat:'All', q:'', sort:'popular', access:'ANY', verified:false, withSeats:true, maxPrice:0, subs:'active', hide:false};
+const UI = {tab:'explore', cat:'All', q:'', sort:'popular', access:'ANY', verified:false, maxPrice:0, subs:'all', hide:false};
 // The public link always opens on Explore. Only the "hide balance" choice is remembered on this device.
 try { UI.hide = !!JSON.parse(localStorage.getItem('subsplit-ui') || '{}').hide; } catch(e){}
 const saveUI = () => { try { localStorage.setItem('subsplit-ui', JSON.stringify({hide:UI.hide})); } catch(e){} };
@@ -684,7 +691,7 @@ function filtered(){
     (UI.cat === 'All' || l.category === UI.cat) &&
     (!q || `${l.service} ${l.plan} ${l.category} ${l.host_username}`.toLowerCase().includes(q)) &&
     (UI.access === 'ANY' || (UI.access === 'INVITE' ? ['INVITE','FAMILY','TEAM'].includes(l.access_type) : l.access_type === UI.access)) &&
-    (!UI.verified || l.host_verified) && (!UI.withSeats || l.seats_available > 0) &&
+    (!UI.verified || l.host_verified) &&
     (!UI.maxPrice || l.seat_kobo <= UI.maxPrice));
   const by = {popular:(a, b) => b.members_total - a.members_total, newest:(a, b) => ts(b.created_at) - ts(a.created_at),
     cheapest:(a, b) => a.seat_kobo - b.seat_kobo, seats:(a, b) => b.seats_available - a.seats_available};
@@ -692,14 +699,15 @@ function filtered(){
 }
 function card(l){
   const left = l.seats_available, full = left <= 0;
-  return `<article class="card tap" data-act="open" data-id="${l.id}">
+  return `<article class="card tap${full ? ' sold' : ''}" data-act="open" data-id="${l.id}">
+    ${full ? '<span class="stamp" aria-hidden="true">SOLD OUT</span>' : ''}
     <div class="row">${tile(l)}<div class="grow"><h3>${esc(l.service)}</h3><p class="muted sm">${esc(l.plan)}</p></div>${l.savings_kobo > 0 ? `<span class="save">Save ${naira(l.savings_kobo)}</span>` : ''}</div>
     <div class="price-row"><span class="price num">${naira(l.seat_kobo)}<small>${per(l.duration_days)}</small></span>${l.compare_kobo > l.seat_kobo ? `<s class="was num">${naira(l.compare_kobo)}${per(l.duration_days)}</s>` : ''}</div>
     <p class="muted xs">+ ${naira(l.buyer_fee_kobo)} transaction fee at checkout</p>
     ${seatBar(l.seats_total, l.seats_occupied)}
-    <p class="sm ${left === 1 ? 'low' : ''}">${full ? 'Full' : `<b>${left} of ${l.seats_total}</b> seats available`}</p>
+    <p class="sm ${left === 1 ? 'low' : ''}">${full ? '<b class="so">Sold out</b>' : `<b>${left} of ${l.seats_total}</b> seats available`}</p>
     <div class="meta">${hostTag(l)}<span>${ACCESS[l.access_type].label}</span><span>${esc(lensText(l))}</span></div>
-    <button class="btn ${full ? 'soft' : 'primary'} block" data-act="${full ? 'waitlist' : 'join'}" data-id="${l.id}">${full ? 'Full · Join waitlist' : 'Join seat'}</button>
+    <button class="btn ${full ? 'soft' : 'primary'} block" data-act="${full ? 'waitlist' : 'join'}" data-id="${l.id}">${full ? 'Sold out · Notify me' : 'Join seat'}</button>
   </article>`;
 }
 function suggestCard(){
@@ -713,8 +721,14 @@ function suggestCard(){
     </form>
     ${S.requests.length ? `<button class="link" type="button" data-act="requests">See my requests (${S.requests.length})</button>` : ''}</div>`;
 }
+// Sold out plans never sit among the open ones: they go to their own swipe row underneath.
+const openSeats = l => l.seats_available > 0;
+const planCount = items => { const n = items.filter(openSeats).length; return `${n} plan${n === 1 ? '' : 's'}`; };
 function feedHTML(items){
-  return items.length ? items.map(card).join('') : suggestCard();
+  if (!items.length) return suggestCard();
+  const open = items.filter(openSeats), sold = items.filter(l => !openSeats(l));
+  return (open.length ? open.map(card).join('') : '<div class="empty"><span>No open seats here right now. See the sold out plans below.</span></div>') +
+    (sold.length ? `<div class="sec-head"><h2>Sold out subscriptions</h2>${sold.length > 1 ? '<span class="muted sm">Swipe →</span>' : ''}</div><div class="hscroll">${sold.map(card).join('')}</div>` : '');
 }
 function promoHTML(){
   const list = (S.catalog && S.catalog.promos) || [];
@@ -727,7 +741,7 @@ function promoHTML(){
 function viewExplore(){
   const s = settings(), items = filtered();
   const cats = ['All', ...s.categories.filter(c => S.listings.some(l => l.category === c))];
-  const activeFilters = (UI.access !== 'ANY') + UI.verified + !UI.withSeats + !!UI.maxPrice + (UI.sort !== 'popular');
+  const activeFilters = (UI.access !== 'ANY') + UI.verified + !!UI.maxPrice + (UI.sort !== 'popular');
   return `
   <section class="hero">
     <span class="eyebrow">${ic('users')} Shared access</span>
@@ -739,9 +753,8 @@ function viewExplore(){
   <div class="searchbar"><div class="search">${ic('search')}<input id="q" type="search" placeholder="Search Netflix, Spotify, data…" value="${esc(UI.q)}" aria-label="Search plans" autocomplete="off"></div>
     <button class="icon-btn" data-act="filters" aria-label="Filters">${ic('filter')}${activeFilters ? `<span class="dotn" style="background:var(--brand)">${activeFilters}</span>` : ''}</button></div>
   <div class="chips scroll">${cats.map(c => `<button class="chip" data-act="cat" data-v="${esc(c)}" aria-pressed="${UI.cat === c}">${esc(c)}</button>`).join('')}</div>
-  <div class="sec-head" id="plans"><h2>Available plans</h2><span class="muted sm" id="count">${items.length} plan${items.length === 1 ? '' : 's'}</span></div>
+  <div class="sec-head" id="plans"><h2>Available plans</h2><span class="muted sm" id="count">${planCount(items)}</span></div>
   <div class="list" id="feed">${feedHTML(items)}</div>
-  ${UI.withSeats && S.listings.some(l => l.seats_available <= 0) ? `<button class="btn line block" data-act="showFull">Show full plans · join the waitlist</button>` : ''}
   <section class="card">
     <h2 style="font-size:21px">How it works</h2>
     <ol class="steps">
@@ -755,7 +768,8 @@ function viewExplore(){
 
 /* ---------- My Subs ---------- */
 const STATUS_PILL = {COMPLETED:'<span class="pill good">Completed</span>'};
-function subCard(m){
+function subCard(m, tag = ''){
+  const soldOut = (m.status === 'ACTIVE' || m.status === 'DISPUTED') && S.listings.some(x => x.id === m.listing_id && x.seats_available <= 0);
   const upcoming = ts(m.starts_at) > Date.now();
   const dl = daysLeft(m), total = Math.max(1, Math.round((ts(m.ends_at) - ts(m.starts_at)) / DAY)), pct = Math.min(100, Math.max(3, 100 - dl / total * 100));
   const live = m.status === 'ACTIVE' || m.status === 'DISPUTED';
@@ -774,6 +788,7 @@ function subCard(m){
   const mv = m.move;
   return `<div class="card">
     <div class="row">${tile(m)}<div class="grow"><h3>${esc(m.service)}</h3><p class="muted sm">${esc(m.plan)} · @${esc(m.host_username)}${order}</p></div>${pill}</div>
+    ${tag || soldOut ? `<div class="tags">${tag}${soldOut ? '<span class="pill bad">Sold out</span>' : ''}</div>` : ''}
     <div class="dates"><div><span>Seat price</span><b class="num">${naira(m.amount_kobo)}</b></div><div><span>${upcoming ? 'Starts' : 'Started'}</span><b>${fmtShort(m.starts_at)}</b></div><div><span>Ends</span><b>${fmtShort(m.ends_at)}</b></div></div>
     <p class="muted xs">Order <b>${esc(m.first_txn_ref || m.txn_ref || '')}</b> · paid ${naira(m.periods > 1 ? m.order_total_kobo : m.total_kobo)}${m.periods > 1 ? ` for ${lenWord(m.periods)}` : ''} (incl. ${naira(m.buyer_fee_kobo != null ? m.buyer_fee_kobo : FEE())} fee)</p>
     ${live && !upcoming ? `<div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div><p class="sm muted">${dl} day${dl === 1 ? '' : 's'} remaining${m.renewed && !ahead ? ' · <b style="color:var(--good)">renewed</b>' : ''}</p>` : ''}
@@ -799,13 +814,15 @@ function subCard(m){
     </div>
   </div>`;
 }
-function hostCard(l){
+function hostCard(l, tag = ''){
+  const soldOut = l.status === 'LIVE' && l.seats_occupied >= l.seats_offered;
   const st = {DRAFT:'<span class="pill neutral">Draft</span>', PENDING_REVIEW:'<span class="pill warn">In review</span>', LIVE:'<span class="pill good">Live</span>',
     PAUSED:'<span class="pill neutral">Paused</span>', REJECTED:'<span class="pill bad">Needs changes</span>', SUSPENDED:'<span class="pill bad">Suspended</span>', EXPIRED:'<span class="pill neutral">Expired</span>'}[l.status];
   const waiting = new Set(l.members.filter(m => (m.status === 'ACTIVE' || m.status === 'DISPUTED') && m.access_status === 'WAITING').map(m => m.buyer_username)).size;
   const openReports = l.disputes.filter(d => d.status === 'OPEN' || d.status === 'IN_REVIEW').length;
   return `<div class="card">
     <div class="row">${tile(l)}<div class="grow"><h3>${esc(l.service)}</h3><p class="muted sm">${esc(l.plan)} · ${l.markup_pct}% markup</p></div>${st}</div>
+    ${tag || soldOut ? `<div class="tags">${tag}${soldOut ? '<span class="pill bad">Sold out</span>' : ''}</div>` : ''}
     <div class="price-row"><span class="price num">${naira(l.seat_kobo)}<small>/seat</small></span><span class="muted sm">you earn ${naira(l.host_kobo)} per seat</span></div>
     ${seatBar(l.seats_offered, Math.min(l.seats_occupied, l.seats_offered))}
     <p class="sm muted">${l.seats_occupied} of ${l.seats_offered} seats taken</p>
@@ -852,11 +869,15 @@ function viewMySubs(){
   const current = started.concat(upcoming);
   const expiring = current.filter(m => m.status === 'ACTIVE' && (m.can_renew || m.ask_renew) && m.renew_choice !== 'NO' && m.paid_until && Math.ceil((ts(m.paid_until) - Date.now()) / DAY) <= win);
   const past = S.subs.filter(m => !(m.status === 'ACTIVE' || m.status === 'DISPUTED'));
-  const tabs = [['active','Active',current.length],['expiring','Expiring soon',expiring.length],['past','Past',past.length],['orders','Orders & chats',S.orders.length],['hosting','Shared by me',S.hosting.length]];
+  const everything = current.length + S.hosting.length + past.length;
+  const tabs = [['all','All',everything],['active','Active',current.length],['expiring','Expiring soon',expiring.length],['past','Past',past.length],['orders','Orders & chats',S.orders.length],['hosting','Shared by me',S.hosting.length]];
   const list = {active:current, expiring, past}[UI.subs];
-  const body = UI.subs === 'orders' ? ordersHTML() : UI.subs === 'hosting'
-    ? (S.hosting.length ? `<button class="btn ${S.arCount ? 'primary' : 'line'} block" data-act="accessReqs" style="margin-bottom:10px">${ic('key')} Access requests${S.arCount ? ` · ${S.arCount} pending` : ''}</button><div class="list">${S.hosting.map(hostCard).join('')}</div>` : `<div class="empty"><b>Earn from your empty seats</b><span>Share a family or team plan you already pay for. SplitSub sets fair prices for you.</span><button class="btn soft sm" data-act="create">Share a subscription</button></div>`)
-    : (list.length ? `<div class="list">${list.map(subCard).join('')}</div>` : `<div class="empty"><b>${UI.subs === 'past' ? 'No past subscriptions' : UI.subs === 'expiring' ? 'Nothing ending soon' : "You haven't joined a plan yet"}</b>${UI.subs === 'active' ? `<button class="btn soft sm" data-act="tab" data-v="explore">Find a seat</button>` : ''}</div>`);
+  const allHTML = () => !everything ? `<div class="empty"><b>Nothing here yet</b><span>Seats you buy and plans you share will show here.</span><button class="btn soft sm" data-act="tab" data-v="explore">Find a seat</button></div>`
+    : `${S.arCount ? `<button class="btn primary block" data-act="accessReqs" style="margin-bottom:10px">${ic('key')} Access requests · ${S.arCount} pending</button>` : ''}<div class="list">${
+      current.map(m => subCard(m, '<span class="pill b">You bought</span>')).join('')}${S.hosting.map(l => hostCard(l, '<span class="pill s">You listed</span>')).join('')}${past.map(m => subCard(m, '<span class="pill b">You bought</span>')).join('')}</div>`;
+  const body = UI.subs === 'all' ? allHTML() : UI.subs === 'orders' ? ordersHTML() : UI.subs === 'hosting'
+    ? (S.hosting.length ? `<button class="btn ${S.arCount ? 'primary' : 'line'} block" data-act="accessReqs" style="margin-bottom:10px">${ic('key')} Access requests${S.arCount ? ` · ${S.arCount} pending` : ''}</button><div class="list">${S.hosting.map(l => hostCard(l)).join('')}</div>` : `<div class="empty"><b>Earn from your empty seats</b><span>Share a family or team plan you already pay for. SplitSub sets fair prices for you.</span><button class="btn soft sm" data-act="create">Share a subscription</button></div>`)
+    : (list.length ? `<div class="list">${list.map(m => subCard(m)).join('')}</div>` : `<div class="empty"><b>${UI.subs === 'past' ? 'No past subscriptions' : UI.subs === 'expiring' ? 'Nothing ending soon' : "You haven't joined a plan yet"}</b>${UI.subs === 'active' ? `<button class="btn soft sm" data-act="tab" data-v="explore">Find a seat</button>` : ''}</div>`);
   return `
   <div class="ptitle"><h1>My Subs</h1><button class="btn primary sm" data-act="create">${ic('plus')} Share</button></div>
   <div class="chips scroll">${tabs.map(([k, l, n]) => `<button class="chip" data-act="subs" data-v="${k}" aria-pressed="${UI.subs === k}">${l} <span class="n">${n}</span></button>`).join('')}</div>
@@ -1755,7 +1776,6 @@ function filtersSheet(){
     <div class="field"><label for="fl-access">Access type</label><select id="fl-access">${[['ANY','Any'],['LOGIN','Shared login'],['INVITE','Invite / family / team'],['DATA','Data to your line'],['OTHER','Other']].map(([k, l]) => `<option value="${k}" ${UI.access === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div class="field"><label for="fl-max">Highest price per seat (₦)</label><input id="fl-max" inputmode="numeric" placeholder="Any" value="${UI.maxPrice ? UI.maxPrice / 100 : ''}"></div>
     <label class="check"><input type="checkbox" id="fl-ver" ${UI.verified ? 'checked' : ''}> Verified hosts only</label>
-    <label class="check"><input type="checkbox" id="fl-seats" ${UI.withSeats ? 'checked' : ''}> Only plans with seats available</label>
     <div class="wrap-row"><button class="btn line" type="button" data-act="clearFilters">Clear</button><button class="btn primary grow" type="submit">Show plans</button></div></form>`);
 }
 function resultSheet(ok, title, text, extra = ''){
@@ -1806,12 +1826,12 @@ document.addEventListener('click', async e => {
   if (!el){ if (e.target.id === 'sheet') closeSheet(); return; }
   const a = el.dataset.act, id = el.dataset.id, v = el.dataset.v;
   switch (a){
-    case 'tab': go(v); break;
+    case 'tab': if (v === 'mysubs') UI.subs = 'all'; go(v); break;
     case 'close': closeSheet(); break;
     case 'cat': UI.cat = v; render(); break;
     case 'toPlans': $('#plans').scrollIntoView({behavior:'smooth', block:'start'}); break;
     case 'filters': filtersSheet(); break;
-    case 'clearFilters': Object.assign(UI, {sort:'popular', access:'ANY', verified:false, withSeats:true, maxPrice:0}); closeSheet(); render(); break;
+    case 'clearFilters': Object.assign(UI, {sort:'popular', access:'ANY', verified:false, maxPrice:0}); closeSheet(); render(); break;
     case 'subs': UI.subs = v; render(); break;
     case 'hosting': UI.subs = 'hosting'; go('mysubs'); break;
     case 'hide': UI.hide = !UI.hide; render(); break;
@@ -1907,7 +1927,6 @@ document.addEventListener('click', async e => {
     case 'gift': giftSheet(id); break;
     case 'waitlist': if (needAuth()) break; if (await run(el, () => API.rpc('waitlist_join', {p_listing:id}), 'You are on the waitlist. We will message you when a seat opens.')) detailSheet(id); break;
     case 'waitleave': if (await run(el, () => API.rpc('waitlist_leave', {p_listing:id}), 'You left the waitlist.')) detailSheet(id); break;
-    case 'showFull': UI.withSeats = false; render(); break;
     case 'avPick': UI.av.c = v; avRedraw(); break;
     case 'avOutfit': UI.av.f = v; avRedraw(); break;
     case 'avColor': UI.av.k = +v; avRedraw(); break;
@@ -1936,7 +1955,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('input', e => {
   if (e.target.id === 'w-amt') calcWithdraw();
   if (e.target.id === 'fc-buy' || e.target.id === 'fc-wd') calcFees();
-  if (e.target.id === 'q'){ UI.q = e.target.value; clearTimeout(window.__sq); window.__sq = setTimeout(() => { const t = UI.q.trim(); if (t.length > 1) API.rpc('log_search', {p_term:t, p_results:filtered().length}).catch(() => {}); }, 1500); const items = filtered(); $('#feed').innerHTML = feedHTML(items); $('#count').textContent = `${items.length} plan${items.length === 1 ? '' : 's'}`; }
+  if (e.target.id === 'q'){ UI.q = e.target.value; clearTimeout(window.__sq); window.__sq = setTimeout(() => { const t = UI.q.trim(); if (t.length > 1) API.rpc('log_search', {p_term:t, p_results:filtered().length}).catch(() => {}); }, 1500); const items = filtered(); $('#feed').innerHTML = feedHTML(items); $('#count').textContent = planCount(items); }
 });
 document.addEventListener('change', async e => {
   if (e.target.id === 'j-start' && J){ const v = e.target.value; J.start = !v || v < lagosToday() ? lagosToday() : v > lagosPlus(30) ? lagosPlus(30) : v; e.target.value = J.start; jSync(); }
@@ -2056,7 +2075,7 @@ document.addEventListener('submit', async e => {
       if (await run(btn, () => API.rpc('suggest_subscription', {p_name:name, p_details:val('sg-note')}), 'Request sent. We will notify you when it is added.')){ if (!$('#sheet').hidden) requestsSheet(); }
       break; }
     case 'f-filters':
-      UI.sort = val('fl-sort'); UI.access = val('fl-access'); UI.maxPrice = toKobo(val('fl-max')); UI.verified = $('#fl-ver').checked; UI.withSeats = $('#fl-seats').checked;
+      UI.sort = val('fl-sort'); UI.access = val('fl-access'); UI.maxPrice = toKobo(val('fl-max')); UI.verified = $('#fl-ver').checked;
       closeSheet(); render(); break;
     case 'f-create': {
       if (!$('#h-own').checked){ toast('Tick the box to confirm you own this plan.'); break; }
