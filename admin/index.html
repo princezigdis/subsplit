@@ -222,7 +222,7 @@ const DST = {OPEN:['warn','Open'], IN_REVIEW:['brand','In review'], RESOLVED:['g
 const TST = {OPEN:['warn','Waiting for us'], ANSWERED:['good','Answered'], CLOSED:['neutral','Closed']};
 const pill = (map, k) => P(...(map[k] || ['neutral', k]));
 
-const PAGES = [['dashboard','Dashboard','home'],['visitors','Visitors','users'],['desk','Approval desk','check'],['search','Find transaction','search'],['users','Users','users'],['services','Services','grid'],['listings','Listings','list'],
+const PAGES = [['dashboard','Dashboard','home'],['visitors','Visitors','users'],['desk','Approval desk','check'],['search','Find transaction','search'],['users','Users','users'],['hosts','Hosts','users'],['services','Services','grid'],['listings','Listings','list'],
   ['proofs','Proof verification','check'],['memberships','Memberships','seat'],['chats','Messages','chat'],['payments','Payments','card'],['wallet','Wallet ledger','book'],['credits','Wallet credits','plus'],
   ['deposits','Bank transfers','card'],['withdrawals','Withdrawals','bank'],['disputes','Disputes','flag'],['risk','Risk & fraud','flag'],['support','Support','chat'],['requests','Subscription requests','list'],['inquiries','Collab & invest messages','chat'],['promos','Referrals & promos','flag'],['creators','Creators & partners','users'],['messages','Bulk messages','chat'],['searches','Search history','search'],['audit','Audit logs','log'],['settings','Settings','cog']];
 let BADGE = {};
@@ -313,7 +313,7 @@ const PAGE = {
       ${card ? P('good', 'ON') : P('bad', 'OFF')}</div>
       <button class="btn ${card ? 'danger' : 'primary'}" data-act="cardpay" data-v="${card ? '0' : '1'}" data-confirm="${card ? 'Tap again to switch OFF' : 'Tap again to switch ON'}">${card ? 'Switch card payments OFF' : 'Switch card payments ON'}</button></div>
     <div class="stats">
-      ${s('Users', d.users)}${s('Hosts', d.hosts)}${s('Live listings', d.live_listings)}${s('Active seats', d.active_memberships)}
+      ${s('Users', d.users)}<div class="stat" data-act="go" data-v="hosts" style="cursor:pointer"><span>Hosts →</span><b class="num">${d.hosts}</b></div>${s('Live listings', d.live_listings)}${s('Active seats', d.active_memberships)}
       ${s('Payments today', naira(d.payments_today_kobo))}${s('Money held for hosts', naira(d.escrow_kobo))}${s('Platform fees earned', naira(d.fees_kobo))}
       ${s('Customer wallets', naira(d.wallets_kobo))}${s('Host earnings owed', naira(d.earnings_kobo))}${s('Withdrawals to pay', naira(d.withdrawals_due_kobo), d.withdrawals_due)}
     </div>
@@ -332,6 +332,19 @@ const PAGE = {
       <span class="grow"><b>${esc(u.full_name || u.email)}</b> <span class="muted sm">@${esc(u.username)}</span><br><span class="muted xs">${esc(u.email)} · ${esc(u.phone || 'no phone')} · joined ${fmtD(u.created_at)}</span></span>
       <span class="wrap-row" style="justify-content:flex-end">${u.is_admin ? P('brand', 'Admin') : ''}${u.verified_host ? P('good', 'Verified host') : ''}${u.status === 'SUSPENDED' ? P('bad', 'Suspended') : ''}</span>
       <span class="amt num">${naira(u.wallet_kobo)}<br><span class="muted xs">earn ${naira(u.earnings_kobo)}</span></span></div>`).join('') : '<div><span class="muted">No users match.</span></div>'}</div>`;
+  },
+
+  async hosts(){
+    const list = cache.hosts = await API.rpc('admin_hosts', {p_search:filter.hq || ''});
+    const sum = k => list.reduce((a, h) => a + Number(h[k] || 0), 0);
+    return `<div class="ptitle"><h1>Hosts</h1><span class="muted">${list.length} shown</span>${csvBtn('hosts')}</div>
+    <form class="search" id="f-hsearch"><input id="h-q" type="search" placeholder="Name, @username, email or phone" value="${esc(filter.hq || '')}"><button class="btn primary">Search</button></form>
+    <div class="stats"><div class="stat"><span>Members now</span><b class="num">${sum('members')}</b></div><div class="stat"><span>Hosts earned</span><b class="num">${naira(sum('earned_kobo'))}</b></div>
+      <div class="stat"><span>Still held</span><b class="num">${naira(sum('pending_kobo'))}</b></div><div class="stat"><span>Paid out</span><b class="num">${naira(sum('withdrawn_kobo'))}</b></div></div>
+    <div class="rows">${list.length ? list.map(h => `<div class="tap" data-act="host" data-id="${h.id}">
+      <span class="grow"><b>${esc(h.full_name || h.email)}</b> <span class="muted sm">@${esc(h.username)}</span><br><span class="muted xs">${h.plans} plan(s) · ${h.live} live${h.waiting ? ' · ' + h.waiting + ' waiting' : ''}${h.drafts ? ' · ' + h.drafts + ' draft' : ''} · ${h.members} member(s)</span></span>
+      <span class="wrap-row" style="justify-content:flex-end">${h.verified_host ? P('good', 'Verified') : ''}${h.status === 'SUSPENDED' ? P('bad', 'Suspended') : ''}</span>
+      <span class="amt num">${naira(h.earned_kobo)}<br><span class="muted xs">earned</span></span></div>`).join('') : '<div><span class="muted">No hosts match.</span></div>'}</div>`;
   },
 
   async services(){
@@ -895,6 +908,19 @@ async function idsFor(names){
 }
 
 /* ---------- detail sheets ---------- */
+async function hostSheet(id){
+  const h = (cache.hosts || []).find(x => x.id === id); if (!h) return;
+  let plans; try { plans = await API.rpc('admin_host_plans', {p_id:id}); } catch(e){ toast(e.message); return; }
+  let digits = String(h.phone || '').replace(/\D/g, ''); if (digits.startsWith('0')) digits = '234' + digits.slice(1);
+  openSheet(esc(h.full_name || h.email), `<div style="display:flex;flex-direction:column;gap:14px">
+    <div class="kv"><div><span>Username</span><b>@${esc(h.username)}</b></div><div><span>Email</span><b>${esc(h.email)}</b></div><div><span>Phone</span><b>${esc(h.phone || '—')}</b></div><div><span>Joined</span><b>${fmtD(h.created_at)}</b></div>
+      <div><span>Total earned</span><b class="num">${naira(h.earned_kobo)}</b></div><div><span>Still held (pending)</span><b class="num">${naira(h.pending_kobo)}</b></div><div><span>Ready to withdraw</span><b class="num">${naira(h.available_kobo)}</b></div><div><span>Already paid out</span><b class="num">${naira(h.withdrawn_kobo)}</b></div></div>
+    <div class="wrap-row">${digits ? `<a class="btn soft" href="https://wa.me/${digits}" target="_blank" rel="noopener">WhatsApp host</a>` : ''}<button class="btn line" data-act="userid" data-id="${h.id}">Full account</button></div>
+    ${plans.map(l => `<h3>${esc(l.service)} · ${esc(l.plan)}</h3><div class="rows">
+      <div class="tap" data-act="listing" data-id="${l.id}"><span class="grow"><b class="sm">Open this plan</b><br><span class="muted xs">${l.occupied}/${l.seats} seats taken · markup ${l.markup_pct}% · added ${fmtD(l.created_at)}</span></span>${pill(LST, l.status)}</div>
+      ${l.members.length ? l.members.map(m => `<div class="tap" data-act="achat" data-id="${m.id}"><span class="grow sm"><b>${esc(m.full_name || m.email)}</b> <span class="muted">@${esc(m.username)}</span><br><span class="muted xs">${esc(m.email)} · ${esc(m.phone || 'no phone')}${m.contact && m.contact !== m.email ? ' · invite: ' + esc(m.contact) : ''}<br>${fmtD(m.starts_at)} – ${fmtD(m.ends_at)} · paid ${naira(m.paid_kobo)} · host gets ${naira(m.host_kobo)}</span></span>${pill(MST, m.status)}</div>`).join('') : '<div><span class="muted sm">No members yet.</span></div>'}</div>`).join('')}
+    <p class="muted xs">Tap a member to open their order chat.</p></div>`);
+}
 async function userSheet(id){
   let d;
   try { d = await API.rpc('admin_user_full', {p_id:id}); } catch(e){ toast(e.message); return; }
@@ -1195,6 +1221,7 @@ document.addEventListener('click', async e => {
       div.innerHTML = feeRowHtml({upto_kobo: prev + 10000000, bps: 900}, false); last.before(div.firstElementChild); feeTry(); break; }
     case 'fee-del': { const rows = document.querySelectorAll('#fee-rows .feerow'); if (rows.length <= 1){ toast('Keep at least one row.'); break; } el.closest('.feerow').remove(); feeTry(); break; }
     case 'user': userSheet(id); break;
+    case 'host': hostSheet(id); break;
     case 'userid': closeSheet(); userSheet(id); break;
     case 'achat': chatSheet(id); break;
     case 'findtx': findTx(v); break;
@@ -1332,6 +1359,7 @@ document.addEventListener('submit', async e => {
       if (!btn.dataset.armed){ btn.dataset.armed = '1'; const o = btn.innerHTML; btn.textContent = btn.dataset.confirm; setTimeout(() => { if (btn.isConnected){ delete btn.dataset.armed; btn.innerHTML = o; } }, 3500); break; }
       run(btn, async () => { const r = await API.rpc('admin_credit_all', {p_amount_kobo:toKobo(val('ca-amt')), p_reason:val('ca-why'), p_confirm:val('ca-confirm').trim()}); toast(`Credited ${r.users} user(s), ${naira(r.total_kobo)} in total.`); }, 'Everyone was credited.'); break; }
     case 'f-usearch': filter.q = val('u-q'); show('users', true); break;
+    case 'f-hsearch': filter.hq = val('h-q'); show('hosts', true); break;
     case 'f-user': run(btn, () => API.rpc('admin_update_user', {p_id:f.dataset.id, p_status:val('u-status'), p_verified:chk('u-ver'), p_is_admin:chk('u-admin'), p_note:val('u-note')}), 'User updated.'); break;
     case 'f-adjust': {
       if (!btn.dataset.armed){ btn.dataset.armed = '1'; const o = btn.innerHTML; btn.textContent = btn.dataset.confirm; setTimeout(() => { if (btn.isConnected){ delete btn.dataset.armed; btn.innerHTML = o; } }, 3500); break; }
