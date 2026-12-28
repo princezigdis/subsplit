@@ -1230,14 +1230,14 @@ const msgHTML = m => chatHTML([m]);
 async function chatRefresh(mid){
   const n = await API.rpc('order_chat', {p_membership:mid}), b = $('#chat-box'); if (!b) return;
   const near = b.scrollHeight - b.scrollTop - b.clientHeight < 80;
-  CHAT.last = n.messages.length ? n.messages[n.messages.length - 1].id : 0; CHAT.edit = null;
+  CHAT.sig = JSON.stringify(n.messages); CHAT.count = n.messages.length; CHAT.edit = null;
   b.innerHTML = chatHTML(n.messages); if (near) b.scrollTop = b.scrollHeight;
 }
 // double-tap your own message: Edit or Delete
 let LASTTAP = {id:null, t:0};
 function msgOptions(bub){
   const col = bub.parentElement; col.querySelectorAll('.mopt').forEach(x => x.remove());
-  CHAT.edit = bub.dataset.mid;
+  CHAT.edit = bub.dataset.mid; CHAT.optAt = Date.now();
   col.insertAdjacentHTML('beforeend', `<div class="mopt" data-mid="${bub.dataset.mid}"><button class="pr" data-mact="edit">Edit</button><button class="dg" data-mact="del">Delete</button><button data-mact="cancel">Close</button></div>`);
 }
 document.addEventListener('click', async e => {
@@ -1287,16 +1287,23 @@ async function chatSheet(mid, keepScroll){
     ${o.dispute ? `<p class="tip">Report status: <b>${esc(o.dispute.status.replace('_', ' ').toLowerCase())}</b>${o.dispute.resolution ? ' · ' + esc(o.dispute.resolution.replace('_', ' ').toLowerCase()) : ''}</p>` : ''}
     <p class="muted xs">SplitSub support can read this chat and step in if needed. Never share passwords for other accounts.</p>`);
   const box = $('#chat-box'); box.scrollTop = box.scrollHeight;
-  CHAT.last = c.messages.length ? c.messages[c.messages.length - 1].id : 0; CHAT.count = c.messages.length;
+  CHAT.sig = JSON.stringify(c.messages); CHAT.count = c.messages.length; CHAT.busy = 0; CHAT.optAt = 0;
   CHAT.tick = async () => {
     if ($('#sheet').hidden || CHAT.id !== mid || !$('#chat-box')){ stopChat(); return; }
+    // one request at a time; a request that the phone froze is given up on after 8 seconds
+    const started = Date.now(); if (started - CHAT.busy < 8000) return; CHAT.busy = started;
     try {
-      const n = await API.rpc('order_chat', {p_membership:mid}), last = n.messages.length ? n.messages[n.messages.length - 1].id : 0;
-      if (!CHAT.edit && (last !== CHAT.last || n.messages.length !== CHAT.count) && $('#chat-box')){ CHAT.last = last; const b = $('#chat-box'), near = b.scrollHeight - b.scrollTop - b.clientHeight < 80; b.innerHTML = chatHTML(n.messages); if (near) b.scrollTop = b.scrollHeight; }
-      CHAT.count = n.messages.length;
-    } catch(e){}
+      const n = await API.rpc('order_chat', {p_membership:mid}), sig = JSON.stringify(n.messages), b = $('#chat-box');
+      if (CHAT.id !== mid || !b || sig === CHAT.sig || CHAT.busy !== started) return;
+      // never redraw over a message being edited; an Edit/Delete bar left open stops counting after 8 seconds
+      if (b.querySelector('textarea.edt') || (CHAT.edit && Date.now() - CHAT.optAt < 8000)) return;
+      const grew = n.messages.length > CHAT.count, near = b.scrollHeight - b.scrollTop - b.clientHeight < 200;
+      CHAT.sig = sig; CHAT.count = n.messages.length; CHAT.edit = null;
+      b.innerHTML = chatHTML(n.messages);
+      if (near) b.scrollTop = b.scrollHeight; else if (grew) toast('New message below.');
+    } catch(e){} finally { if (CHAT.busy === started) CHAT.busy = 0; }
   };
-  CHAT.timer = setInterval(() => { if (!document.hidden) CHAT.tick(); }, 4000);
+  CHAT.timer = setInterval(() => { if (!document.hidden) CHAT.tick(); }, 3000);
 }
 
 /* ---------- receipts (PDF made in the browser; print view as backup) ---------- */
@@ -2003,10 +2010,10 @@ async function restoreDraft(d){
 }
 
 /* New messages, new orders and the red badges arrive without reopening the site. */
-const LIVE = {busy:false, sig:'', stale:false};
+const LIVE = {busy:0, sig:'', stale:false};
 async function liveSync(){
-  if (!S.me || document.hidden || LIVE.busy) return;
-  LIVE.busy = true;
+  if (!S.me || document.hidden || Date.now() - LIVE.busy < 20000) return;
+  LIVE.busy = Date.now();
   try {
     const [me, orders] = await Promise.all([API.rpc('my_overview'), API.rpc('my_orders')]);
     const sig = JSON.stringify([me.unread, me.unread_chats, (orders || []).map(o => [o.id, o.unread, o.last_message_at, o.order_status])]);
@@ -2019,10 +2026,13 @@ async function liveSync(){
     if (LIVE.stale && UI.tab === 'mysubs' && $('#sheet').hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)){
       const y = window.scrollY; render(); window.scrollTo(0, y); LIVE.stale = false;
     }
-  } catch(e){} finally { LIVE.busy = false; }
+  } catch(e){} finally { LIVE.busy = 0; }
 }
 setInterval(liveSync, 10000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (CHAT.timer) CHAT.tick(); liveSync(); });
+// coming back to the app, or the network coming back: check straight away
+const catchUp = () => { if (document.hidden) return; if (CHAT.timer){ CHAT.busy = 0; CHAT.tick(); } LIVE.busy = 0; liveSync(); };
+document.addEventListener('visibilitychange', catchUp);
+['pageshow', 'focus', 'online'].forEach(ev => window.addEventListener(ev, catchUp));
 
 /* Hosts send their screenshots to SplitSub on WhatsApp instead of uploading them. */
 function proofNeeds(x){
@@ -2136,8 +2146,16 @@ document.addEventListener('submit', async e => {
     case 'f-chat': {
       const body = val('ch-body').trim(), mid = f.dataset.id;
       if (!body){ toast('Write a message first.'); break; }
-      try { await API.rpc('order_send', {p_membership:mid, p_body:body}); } catch(err){ toast(err.message); break; }
-      chatSheet(mid); break; }
+      if (btn.disabled) break;
+      btn.disabled = true;
+      try {
+        await API.rpc('order_send', {p_membership:mid, p_body:body});
+        // keep the chat (and the keyboard) open: only the message list is refreshed
+        const box = $('#ch-body'); if (box && box.value.trim() === body) box.value = '';
+        await chatRefresh(mid);
+        const list = $('#chat-box'); if (list) list.scrollTop = list.scrollHeight;
+      } catch(err){ toast(err.message); }
+      btn.disabled = false; break; }
     case 'f-suggest': {
       const name = val('sg-name').trim();
       if (!S.me){ authSheet('in'); break; }
