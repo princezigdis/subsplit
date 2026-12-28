@@ -829,8 +829,8 @@ function hostCard(l, tag = ''){
     ${waiting ? `<p class="tip warn">${waiting} member${waiting > 1 ? 's are' : ' is'} waiting for access from you.</p>` : ''}
     ${openReports ? `<p class="tip warn">A member reported a problem. Please reply.</p>` : ''}
     ${l.status === 'REJECTED' && l.review_note ? `<p class="tip">SplitSub: ${esc(l.review_note)}</p>` : ''}
-    ${l.proof_status === 'PENDING' ? `<p class="tip">${ic('clock')} Your proof of purchase is waiting for admin approval. The listing goes live only after it is approved.</p>` : ''}
-    ${l.proof_status === 'REJECTED' ? `<p class="tip warn">Proof rejected${l.proof_reason ? ': ' + esc(l.proof_reason) : ''}. Upload a new one and resubmit.</p>` : ''}
+    ${l.status === 'PENDING_REVIEW' ? `<p class="tip">${ic('clock')} Waiting for approval. If you have not sent your screenshots, send them now.</p>${waButton(listingWa(l))}` : ''}
+    ${l.proof_status === 'REJECTED' ? `<p class="tip warn">Proof rejected${l.proof_reason ? ': ' + esc(l.proof_reason) : ''}. Tap Finish &amp; submit, then send new screenshots on WhatsApp.</p>` : ''}
     ${l.members.reduce((a, m) => a + (m.unread || 0), 0) ? `<p class="tip">${l.members.reduce((a, m) => a + (m.unread || 0), 0)} unread order message(s).</p>` : ''}
     ${hostRenewHTML(l)}
     <div class="wrap-row"><button class="btn primary sm" data-act="manage" data-id="${l.id}">${ic('edit')} ${l.status === 'DRAFT' || l.status === 'REJECTED' ? 'Finish & submit' : 'Manage'}</button>${l.status === 'LIVE' ? `<button class="btn line sm" data-act="share" data-id="${l.id}">${ic('share')} Share link</button>` : ''}</div>
@@ -931,7 +931,7 @@ function viewAccount(){
   const faq = `
   <details class="card"><summary>How your payment is protected</summary><p>Your payment is held safely by ${esc(s.site_name)} while you use your seat. If access stops working, tap “Something not working?” in My Subs. We'll look into it, and if the host can't fix it we refund you to your wallet.</p></details>
   <details class="card"><summary>How seat prices are set</summary><p>${esc(s.site_name)} sets the normal price and the number of seats for every service. Hosts can only add a small markup inside our limits (10% to 30%). The seat price is the total divided by the seats, so everyone pays the same fair amount.</p></details>
-  <details class="card"><summary>Rules for hosts</summary><ul><li>Only share plans you own and pay for, using the sharing method the service allows.</li><li>Upload proof of your plan before it goes live.</li><li>Give members access quickly and keep the plan working for the whole period.</li><li>${esc(s.site_name)} keeps a ${(S.catalog.fee_bps || 1000) / 100}% fee from each seat. Your share becomes available when the member's period ends.</li></ul></details>`;
+  <details class="card"><summary>Rules for hosts</summary><ul><li>Only share plans you own and pay for, using the sharing method the service allows.</li><li>Send screenshots of your plan on WhatsApp so we can approve your listing.</li><li>Give members access quickly and keep the plan working for the whole period.</li><li>${esc(s.site_name)} keeps a ${(S.catalog.fee_bps || 1000) / 100}% fee from each seat. Your share becomes available when the member's period ends.</li></ul></details>`;
   const support = `<div class="menu">
     <button data-act="tickets">${ic('chat')}<span class="grow">Message support</span></button>
     ${waUrl() ? `<button data-act="wa">${ic('phone')}<span class="grow">Chat with support on WhatsApp</span></button>` : ''}
@@ -1492,11 +1492,10 @@ function renderCreate(){
         <small>${isLogin ? 'Encrypted when saved. Only members who have paid can see it. Never shown on Explore.' : 'Only members who have paid can see this.'}</small></div>
       <div class="field"><label for="h-note">Note on your listing (optional)</label><input id="h-note" maxlength="300" value="${esc(H.note)}" placeholder="e.g. Please don't change the PIN"></div>
       <label class="check" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span><b>Public Visibility</b><br><small class="muted">On: shown on Explore. Off: only people with your link can join.</small></span><input type="checkbox" id="h-public" ${H.pub ? 'checked' : ''}></label>
-      ${p.host_proof_required ? `<div class="field"><label for="h-proof">Proof you own this plan</label><input id="h-proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"><small>A receipt or a screenshot of the subscription page. Max 5 MB. Only SplitSub sees it. Your listing goes live only after an admin approves it.</small></div>` : ''}
       <div class="field"><label for="h-proofnote">Anything we should know? (optional)</label><input id="h-proofnote" maxlength="500" placeholder="e.g. Renews on the 5th every month"></div>
       <label class="check"><input type="checkbox" id="h-own"> I own and pay for this plan, and I'll share it the way ${esc(s.name)} allows.</label>
       <label class="check"><input type="checkbox" id="h-agree"> <span>${esc(settings().agreement_text || 'I understand and agree that funds from this listing will be held in a 30-day escrow cycle before becoming available for withdrawal.')}</span></label>
-      <div class="two"><button class="btn line" type="button" data-act="hstep" data-v="2">Back</button><button class="btn primary" type="submit">Submit for review</button></div>
+      <div class="two"><button class="btn line" type="button" data-act="hstep" data-v="2">Back</button><button class="btn primary" type="submit">Submit &amp; open WhatsApp</button></div>
     </form>`;
   }
   openSheet('Share a subscription', `${dots}${body}`);
@@ -1518,11 +1517,10 @@ async function manageSheet(id){
     ${needSubmit ? `<form class="form card" id="f-submit" data-id="${l.id}" novalidate style="box-shadow:none;background:var(--surface-2)">
        <h3>${l.status === 'REJECTED' ? 'Fix and resubmit' : 'Finish your listing'}</h3>
        ${l.review_note ? `<p class="tip warn">SplitSub: ${esc(l.review_note)}</p>` : ''}
-       ${l.host_proof_required ? `<div class="field"><label for="s-proof">Proof you own this plan</label><input id="s-proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"><small>${l.proof_uploaded ? 'Proof already uploaded. Add a new file only to replace it.' : 'A receipt or screenshot. Max 5 MB.'}</small></div>` : ''}
        <div class="field"><label for="s-note">Message to SplitSub (optional)</label><input id="s-note" value="${esc(l.proof_note)}"></div>
        <label class="check"><input type="checkbox" id="s-agree"> <span>${esc(settings().agreement_text || 'I understand and agree that funds from this listing will be held in a 30-day escrow cycle before becoming available for withdrawal.')}</span></label>
        <button class="btn primary block" type="submit">Submit for review</button></form>` : ''}
-    ${l.status === 'PENDING_REVIEW' ? '<p class="tip">SplitSub is checking your listing. You will get a notification when it is live.</p>' : ''}
+    ${l.status === 'PENDING_REVIEW' ? `<p class="tip">SplitSub is checking your listing. You will get a notification when it is live.</p>${waButton(listingWa(l))}` : ''}
     ${l.status === 'SUSPENDED' ? '<p class="tip warn">This listing is suspended. Please message support.</p>' : ''}
     <div class="sec-head"><h2 style="font-size:18px">Members</h2></div>
     ${live.length ? `<div class="rows-list">${live.map(m => `<div><span class="grow"><b class="sm">@${esc(m.buyer_username)}${m.buyer_name ? ' · ' + esc(m.buyer_name) : ''}</b>
@@ -2026,13 +2024,28 @@ async function liveSync(){
 setInterval(liveSync, 10000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (CHAT.timer) CHAT.tick(); liveSync(); });
 
-async function uploadProof(listingId, file){
-  if (!file) return '';
-  if (file.size > 5 * 1024 * 1024) throw new Error('The proof file is bigger than 5 MB. Please use a smaller screenshot.');
-  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'jpg';
-  const path = `${API.user.id}/${listingId}/proof-${Date.now()}.${ext}`;
-  await API.upload('host-proofs', path, file);
-  return path;
+/* Hosts send their screenshots to SplitSub on WhatsApp instead of uploading them. */
+function proofNeeds(x){
+  if (/canva/i.test(x.service)) return [
+    'Log in to Canva and open Billing and teams: https://www.canva.com/settings/billing-and-teams then take a screenshot showing your plan name, payment status and next billing date.',
+    'Open your team\u2019s People page. Screenshot showing the current members and available seats, with the full list visible.'];
+  const need = ['Screenshot showing your plan name, payment status and next billing (renewal) date.'];
+  if (x.max > 1) need.push('Screenshot of the members / family page showing current members and available seats, with the full list visible.');
+  return need;
+}
+function proofWa(x){
+  const text = `Hello SplitSub, I just listed my subscription.\n\nPlan: ${x.service} ${x.plan}\nSeats I am sharing: ${x.seats}\nMy username: @${(S.me && S.me.profile.username) || ''}${x.renewal ? '\nRenewal date: ' + x.renewal : ''}\n\nI will send:\n${proofNeeds(x).map((n, i) => (i + 1) + '. ' + n).join('\n')}`;
+  const base = waUrl() || 'https://wa.me/2347085002123';
+  return base + (base.includes('?') ? '&' : '?') + 'text=' + encodeURIComponent(text);
+}
+const listingWa = l => proofWa({service:l.service, plan:l.plan, max:l.max_seats, seats:l.seats_offered, renewal:l.renewal_date || ''});
+const waButton = url => `<a class="btn primary block" style="text-decoration:none;text-align:center" href="${esc(url)}">Send screenshots on WhatsApp</a>`;
+function proofSheetWa(x){
+  const url = proofWa(x);
+  openSheet('Last step: WhatsApp', `<p>Your listing is saved. Send these on WhatsApp so we can approve it:</p>
+    <ol style="padding-left:20px;margin:0 0 14px;word-break:break-word">${proofNeeds(x).map(n => `<li style="margin-bottom:8px">${linkify(n)}</li>`).join('')}</ol>
+    <p class="muted sm">Do not send any password.</p>${waButton(url)}`);
+  setTimeout(() => { location.href = url; }, 900);
 }
 
 document.addEventListener('submit', async e => {
@@ -2138,23 +2151,19 @@ document.addEventListener('submit', async e => {
       if (!$('#h-own').checked){ toast('Tick the box to confirm you own this plan.'); break; }
       if (!$('#h-agree').checked){ toast('Tick the 30-day escrow agreement to continue.'); break; }
       const s = S.catalog.services.find(x => x.id === H.service), p = s.plans.find(x => x.id === H.plan);
-      const file = $('#h-proof') && $('#h-proof').files[0];
-      if (p.host_proof_required && !file){ toast('Add proof that you own this plan (receipt or screenshot).'); break; }
       const r = await run(btn, async () => {
         const c = await API.rpc('host_create_listing_v2', {p_plan:p.id, p_markup_pct:H.markup, p_seats:H.seats, p_access:val('h-access'), p_note:val('h-note'), p_renewal_date:val('h-renew') || null, p_public:$('#h-public').checked, p_agree:true});
-        const path = await uploadProof(c.listing_id, file);
-        return API.rpc('host_submit_listing', {p_listing:c.listing_id, p_proof_path:path, p_proof_note:val('h-proofnote'), p_agree:true});
+        return API.rpc('host_submit_listing', {p_listing:c.listing_id, p_proof_path:'', p_proof_note:val('h-proofnote'), p_agree:true});
       });
-      if (r){ closeSheet(); UI.subs = 'hosting'; go('mysubs'); toast(r.status === 'LIVE' ? 'Your listing is live!' : 'Sent for review. It goes live after an admin approves your proof.'); }
+      if (r){ const x = {service:s.name, plan:p.name, max:p.max_seats, seats:H.seats, renewal:val('h-renew')};
+        closeSheet(); UI.subs = 'hosting'; go('mysubs'); if (r.status === 'LIVE') toast('Your listing is live!'); else proofSheetWa(x); }
       break; }
     case 'f-submit': {
-      const file = $('#s-proof') && $('#s-proof').files[0];
       if (!$('#s-agree').checked){ toast('Tick the 30-day escrow agreement to continue.'); break; }
       const r = await run(btn, async () => {
-        const path = await uploadProof(f.dataset.id, file);
-        return API.rpc('host_submit_listing', {p_listing:f.dataset.id, p_proof_path:path, p_proof_note:val('s-note'), p_agree:true});
+        return API.rpc('host_submit_listing', {p_listing:f.dataset.id, p_proof_path:'', p_proof_note:val('s-note'), p_agree:true});
       });
-      if (r){ closeSheet(); toast(r.status === 'LIVE' ? 'Your listing is live!' : 'Sent for review.'); }
+      if (r){ const l = S.hosting.find(h => h.id === f.dataset.id); closeSheet(); if (r.status === 'LIVE' || !l) toast('Sent.'); else proofSheetWa({service:l.service, plan:l.plan, max:l.max_seats, seats:l.seats_offered, renewal:l.renewal_date || ''}); }
       break; }
     case 'f-manage':
       if (await run(btn, () => API.rpc('host_update_listing', {p_listing:f.dataset.id, p_markup_pct:+val('m-markup'), p_seats:+val('m-seats'), p_access:val('m-access'), p_note:val('m-note')}), 'Listing updated.')) closeSheet();

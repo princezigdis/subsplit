@@ -954,7 +954,7 @@ function serviceSheet(id){
 function planSheet(id, sid){
   const svc = cache.services.find(x => x.id === sid) || cache.services.find(x => x.plans.some(p => p.id === id));
   const p = id ? svc.plans.find(x => x.id === id) : {name:'', normal_price_kobo:0, compare_price_kobo:null, max_seats:5, access_type:'FAMILY', duration_days:30, min_markup_pct:10, max_markup_pct:30,
-    verification_required:true, host_proof_required:true, active:true, customer_instructions:'', host_instructions:'', notes:'', sort:svc.plans.length + 1, allowed_months:[1,3,6,12]};
+    verification_required:true, host_proof_required:false, active:true, customer_instructions:'', host_instructions:'', notes:'', sort:svc.plans.length + 1, allowed_months:[1,3,6,12]};
   openSheet(`${esc(svc.name)}: ${id ? 'edit plan' : 'add plan'}`, `<form class="form" id="f-plan" data-id="${id || ''}" data-s="${svc.id}" novalidate>
     <div class="field"><label for="pl-name">Plan name</label><input id="pl-name" value="${esc(p.name)}" placeholder="e.g. Premium, Family"></div>
     <div class="two"><div class="field"><label for="pl-price">Normal price (₦ per period)</label><input id="pl-price" inputmode="decimal" value="${nairaInput(p.normal_price_kobo)}"><small>The full price of this plan. Hosts can't change it.</small></div>
