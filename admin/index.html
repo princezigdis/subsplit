@@ -915,6 +915,7 @@ async function hostSheet(id){
   openSheet(esc(h.full_name || h.email), `<div style="display:flex;flex-direction:column;gap:14px">
     <div class="kv"><div><span>Username</span><b>@${esc(h.username)}</b></div><div><span>Email</span><b>${esc(h.email)}</b></div><div><span>Phone</span><b>${esc(h.phone || '—')}</b></div><div><span>Joined</span><b>${fmtD(h.created_at)}</b></div>
       <div><span>Total earned</span><b class="num">${naira(h.earned_kobo)}</b></div><div><span>Still held (pending)</span><b class="num">${naira(h.pending_kobo)}</b></div><div><span>Ready to withdraw</span><b class="num">${naira(h.available_kobo)}</b></div><div><span>Already paid out</span><b class="num">${naira(h.withdrawn_kobo)}</b></div></div>
+    <div class="wrap-row">${h.verified_host ? `${P('good', 'Verified host')}<button class="btn line" data-act="hverify" data-id="${h.id}" data-v="0" data-confirm="Tap again to remove">Remove verification</button>` : `<button class="btn" data-act="hverify" data-id="${h.id}" data-v="1">Verify host</button>`}</div>
     <div class="wrap-row">${digits ? `<a class="btn soft" href="https://wa.me/${digits}" target="_blank" rel="noopener">WhatsApp host</a>` : ''}<button class="btn line" data-act="userid" data-id="${h.id}">Full account</button></div>
     ${plans.map(l => `<h3>${esc(l.service)} · ${esc(l.plan)}</h3><div class="rows">
       <div class="tap" data-act="listing" data-id="${l.id}"><span class="grow"><b class="sm">Open this plan</b><br><span class="muted xs">${l.occupied}/${l.seats} seats taken · markup ${l.markup_pct}% · added ${fmtD(l.created_at)}</span></span>${pill(LST, l.status)}</div>
@@ -1247,6 +1248,7 @@ document.addEventListener('click', async e => {
     case 'svc': serviceSheet(id); break;
     case 'plan': planSheet(id, el.dataset.s); break;
     case 'listing': listingSheet(id); break;
+    case 'hverify': run(el, () => API.rpc('admin_set_host_verified', {p_id:id, p_verified:v === '1'}), v === '1' ? 'Host verified.' : 'Verification removed.', () => { const h = (cache.hosts || []).find(x => x.id === id); if (h){ h.verified_host = v === '1'; hostSheet(id); } }); break;
     case 'ldelete': run(el, () => API.rpc('admin_remove_listing', {p_id:id}), 'Listing deleted.'); break;
     case 'addlisting': addListingSheet(); break;
     case 'membership': membershipSheet(id); break;
