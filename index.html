@@ -698,7 +698,9 @@ function filtered(){
     (!UI.maxPrice || l.seat_kobo <= UI.maxPrice));
   const by = {popular:(a, b) => b.members_total - a.members_total, newest:(a, b) => ts(b.created_at) - ts(a.created_at),
     cheapest:(a, b) => a.seat_kobo - b.seat_kobo, seats:(a, b) => b.seats_available - a.seats_available};
-  return items.sort(by[UI.sort] || by.popular);
+  const order = by[UI.sort] || by.popular;
+  // Pinned plans lead the default list; a sort the visitor picks still sorts everything.
+  return items.sort(order === by.popular ? (a, b) => (a.pin || 999) - (b.pin || 999) || order(a, b) : order);
 }
 function card(l){
   const left = l.seats_available, full = left <= 0;
