@@ -698,11 +698,18 @@ const PAGE = {
   },
   async searches(){
     const days = +(filter.days || 30);
-    const r = cache.searchData = await API.rpc('admin_top_searches', {p_days:days});
+    const [r, who] = await Promise.all([API.rpc('admin_top_searches', {p_days:days}), API.rpc('admin_search_users', {p_days:days})]);
+    cache.searchData = r;
     cache.searches = r.top;
     return `<div class="ptitle"><h1>Search history</h1>${csvBtn('searches')}</div>
     ${chipsFor('days', [['7','7 days'],['30','30 days'],['90','90 days'],['365','1 year']], String(days))}
     <p class="tip">What people type in the search box on the website. ${r.total} searches in this period. “No results” shows what customers want that you do not have yet. Add those services in Services.</p>
+    <form class="card form" id="f-avail" novalidate><h3>Email people who searched</h3>
+      ${who.length ? `<div class="field"><label for="av-name">Subscription that is now available</label><input id="av-name" maxlength="60" placeholder="e.g. CapCut"></div>
+      <label class="check"><input type="checkbox" id="av-all" onchange="document.querySelectorAll('.av-u').forEach(c => c.checked = this.checked)"> <b>Select all (${who.length})</b></label>
+      ${who.map(u => `<label class="check" style="align-items:flex-start"><input type="checkbox" class="av-u" value="${u.id}"><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(u.full_name || u.username)}</b><br><span class="muted xs">${esc(u.email)}<br>Searched: ${esc((u.terms || []).join(', '))} · ${fmtDT(u.last_at)}${u.emailed ? '<br>Last emailed: ' + esc(u.emailed.subject) + ' · ' + fmtDT(u.emailed.at) : ''}</span></span></label>`).join('')}
+      <button class="btn block" type="submit" data-confirm="Tap again to send">Send email</button>
+      <small class="muted">Only people who were signed in when they searched show here.</small>` : '<p class="muted sm">Nobody signed in has searched in this period.</p>'}</form>
     ${r.no_results.length ? `<h3>Wanted but not found</h3><div class="rows">${r.no_results.map(x => `<div><span class="grow"><b>${esc(x.term)}</b><br><span class="muted xs">last ${fmtDT(x.last_at)}</span></span><span class="muted">${x.searches}×</span><button class="btn soft" data-act="svc-from-search" data-v="${esc(x.term)}" style="width:auto;padding:6px 12px">Add service</button></div>`).join('')}</div>` : ''}
     <h3>Top searches</h3><div class="rows">${r.top.length ? r.top.map((x, i) => `<div><span class="muted" style="width:26px">${i + 1}</span><span class="grow"><b>${esc(x.term)}</b><br><span class="muted xs">${x.people} ${x.people === 1 ? 'person' : 'people'} · avg ${x.avg_results} result${x.avg_results === 1 ? '' : 's'} · last ${fmtDT(x.last_at)}</span></span><b>${x.searches}</b></div>`).join('') : '<div><span class="muted">No searches yet. They will show here once people use the search box.</span></div>'}</div>`;
   },
@@ -1368,6 +1375,12 @@ document.addEventListener('submit', async e => {
       run(btn, async () => { const r = await API.rpc('admin_credit_all', {p_amount_kobo:toKobo(val('ca-amt')), p_reason:val('ca-why'), p_confirm:val('ca-confirm').trim()}); toast(`Credited ${r.users} user(s), ${naira(r.total_kobo)} in total.`); }, 'Everyone was credited.'); break; }
     case 'f-usearch': filter.q = val('u-q'); show('users', true); break;
     case 'f-lrenew': if (!val('lr-date')){ toast('Choose a date.'); break; } run(btn, () => API.rpc('admin_set_renewal_date', {p_id:f.dataset.id, p_date:val('lr-date')}), 'Renewal date changed.'); break;
+    case 'f-avail': {
+      const ids = [...document.querySelectorAll('.av-u:checked')].map(c => c.value), name = val('av-name').trim();
+      if (name.length < 2){ toast('Write the subscription name.'); break; }
+      if (!ids.length){ toast('Tick at least one person.'); break; }
+      if (!btn.dataset.armed){ btn.dataset.armed = '1'; const o = btn.innerHTML; btn.textContent = `Tap again to email ${ids.length}`; setTimeout(() => { if (btn.isConnected){ delete btn.dataset.armed; btn.innerHTML = o; } }, 3500); break; }
+      run(btn, async () => { const r = await API.rpc('admin_email_available', {p_users:ids, p_name:name}); if (!r.queued) throw new Error('Nothing sent. They already got this email today.'); }, 'Emails are on the way.'); break; }
     case 'f-hsearch': filter.hq = val('h-q'); show('hosts', true); break;
     case 'f-user': run(btn, () => API.rpc('admin_update_user', {p_id:f.dataset.id, p_status:val('u-status'), p_verified:chk('u-ver'), p_is_admin:chk('u-admin'), p_note:val('u-note')}), 'User updated.'); break;
     case 'f-adjust': {

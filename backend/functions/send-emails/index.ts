@@ -62,7 +62,7 @@ function html(type: string, subject: string, body: string) {
 }
 
 // Personal letters (written by the founder, one person at a time): plain look, no banner or button, replies go to support.
-const LETTERS = new Set(["INVESTOR_PROPOSAL"]);
+const LETTERS = new Set(["INVESTOR_PROPOSAL", "SERVICE_AVAILABLE"]);
 const REPLY_TO = "support@splitsub.app";
 function letterHtml(body: string) {
   const paras = body.split(/\n{2,}/).map((p) =>
