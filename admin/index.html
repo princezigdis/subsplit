@@ -706,8 +706,14 @@ const PAGE = {
     <p class="tip">What people type in the search box on the website. ${r.total} searches in this period. “No results” shows what customers want that you do not have yet. Add those services in Services.</p>
     <form class="card form" id="f-avail" novalidate><h3>Email people who searched</h3>
       ${who.length ? `<div class="field"><label for="av-name">Subscription that is now available</label><input id="av-name" maxlength="60" placeholder="e.g. CapCut"></div>
-      <label class="check"><input type="checkbox" id="av-all" onchange="document.querySelectorAll('.av-u').forEach(c => c.checked = this.checked)"> <b>Select all (${who.length})</b></label>
-      ${who.map(u => `<label class="check" style="align-items:flex-start"><input type="checkbox" class="av-u" value="${u.id}"><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(u.full_name || u.username)}</b><br><span class="muted xs">${esc(u.email)}<br>Searched: ${esc((u.terms || []).join(', '))} · ${fmtDT(u.last_at)}${u.emailed ? '<br>Last emailed: ' + esc(u.emailed.subject) + ' · ' + fmtDT(u.emailed.at) : ''}</span></span></label>`).join('')}
+      ${(() => {
+        // Sent people drop to the bottom. Someone who searches again after the email comes back up.
+        const sent = u => u.emailed && new Date(u.emailed.at) >= new Date(u.last_at);
+        const todo = who.filter(u => !sent(u)), done = who.filter(sent);
+        const row = (u, cls) => `<label class="check" style="align-items:flex-start"><input type="checkbox" class="av-u ${cls}" value="${u.id}"><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(u.full_name || u.username)}</b><br><span class="muted xs">${esc(u.email)}<br>Searched: ${esc((u.terms || []).join(', '))} · ${fmtDT(u.last_at)}${u.emailed ? '<br>Last emailed: ' + esc(u.emailed.subject) + ' · ' + fmtDT(u.emailed.at) : ''}</span></span></label>`;
+        return (todo.length ? `<label class="check"><input type="checkbox" id="av-all" onchange="document.querySelectorAll('.av-new').forEach(c => c.checked = this.checked)"> <b>Select all not sent (${todo.length})</b></label>${todo.map(u => row(u, 'av-new')).join('')}` : '<p class="muted sm">Everyone here has been emailed.</p>') +
+          (done.length ? `<h3>Already sent (${done.length})</h3>${done.map(u => row(u, 'av-done')).join('')}` : '');
+      })()}
       <button class="btn block" type="submit" data-confirm="Tap again to send">Send email</button>
       <small class="muted">Only people who were signed in when they searched show here.</small>` : '<p class="muted sm">Nobody signed in has searched in this period.</p>'}</form>
     ${r.no_results.length ? `<h3>Wanted but not found</h3><div class="rows">${r.no_results.map(x => `<div><span class="grow"><b>${esc(x.term)}</b><br><span class="muted xs">last ${fmtDT(x.last_at)}</span></span><span class="muted">${x.searches}×</span><button class="btn soft" data-act="svc-from-search" data-v="${esc(x.term)}" style="width:auto;padding:6px 12px">Add service</button></div>`).join('')}</div>` : ''}
