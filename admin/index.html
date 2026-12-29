@@ -224,7 +224,7 @@ const pill = (map, k) => P(...(map[k] || ['neutral', k]));
 
 const PAGES = [['dashboard','Dashboard','home'],['visitors','Visitors','users'],['desk','Approval desk','check'],['search','Find transaction','search'],['users','Users','users'],['hosts','Hosts','users'],['services','Services','grid'],['listings','Listings','list'],
   ['proofs','Proof verification','check'],['memberships','Memberships','seat'],['chats','Messages','chat'],['payments','Payments','card'],['wallet','Wallet ledger','book'],['credits','Wallet credits','plus'],
-  ['deposits','Bank transfers','card'],['withdrawals','Withdrawals','bank'],['disputes','Disputes','flag'],['risk','Risk & fraud','flag'],['support','Support','chat'],['requests','Subscription requests','list'],['inquiries','Collab & invest messages','chat'],['promos','Referrals & promos','flag'],['creators','Creators & partners','users'],['messages','Bulk messages','chat'],['searches','Search history','search'],['audit','Audit logs','log'],['settings','Settings','cog']];
+  ['deposits','Bank transfers','card'],['unpaid','Unfinished payments','card'],['withdrawals','Withdrawals','bank'],['disputes','Disputes','flag'],['risk','Risk & fraud','flag'],['support','Support','chat'],['requests','Subscription requests','list'],['inquiries','Collab & invest messages','chat'],['promos','Referrals & promos','flag'],['creators','Creators & partners','users'],['messages','Bulk messages','chat'],['searches','Search history','search'],['audit','Audit logs','log'],['settings','Settings','cog']];
 let BADGE = {};
 let ME = null, DASH = null, SETTINGS = null, page = 'dashboard', filter = {}, cache = {};
 try { page = PAGES.some(p => p[0] === sessionStorage.getItem('admin-page')) ? sessionStorage.getItem('admin-page') : 'dashboard'; } catch(e){}
@@ -695,6 +695,19 @@ const PAGE = {
       ${v.email || v.username ? `<p class="muted xs">${v.email ? esc(v.email) : ''}${v.username ? ' · @' + esc(v.username) : ''}</p>` : ''}
       ${v.user_id ? `<div class="row" style="gap:8px"><button class="btn sm soft" data-act="user" data-id="${v.user_id}">Open user</button></div>` : ''}
     </div>`).join('') : '<div class="empty">No visitors in this period yet.</div>'}</div>`;
+  },
+  async unpaid(){
+    const who = await API.rpc('admin_unpaid');
+    // Reminded people drop to the bottom. A new failed try after the email brings them back up.
+    const sent = u => u.emailed_at && new Date(u.emailed_at) >= new Date(u.last_at);
+    const todo = who.filter(u => !sent(u)), done = who.filter(sent);
+    const row = (u, cls) => `<label class="check" style="align-items:flex-start"><input type="checkbox" class="up-u ${cls}" value="${u.id}"><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(u.full_name || u.username)}</b><br><span class="muted xs">${esc(u.email)}${u.phone ? ' · ' + esc(u.phone) : ''}<br>${esc(u.what)} · ${naira(u.amount_kobo)} · ${u.status === 'FAILED' ? 'failed' : 'not finished'}${u.tries > 1 ? ' · ' + u.tries + ' tries' : ''} · ${fmtDT(u.last_at)}${u.emailed_at ? '<br>Last emailed ' + fmtDT(u.emailed_at) : ''}</span></span></label>`;
+    return `<div class="ptitle"><h1>Unfinished payments</h1></div>
+    <p class="tip">People whose payment failed or was not finished, and who have not paid since.</p>
+    ${who.length ? `<form class="card form" id="f-unpaid" novalidate>
+      ${todo.length ? `<label class="check"><input type="checkbox" onchange="document.querySelectorAll('.up-new').forEach(c => c.checked = this.checked)"> <b>Select all not sent (${todo.length})</b></label>${todo.map(u => row(u, 'up-new')).join('')}` : '<p class="muted sm">Everyone here has been emailed.</p>'}
+      <button class="btn block" type="submit" data-confirm="Tap again to send">Send email</button>
+      ${done.length ? `<h3>Already sent (${done.length})</h3>${done.map(u => row(u, 'up-done')).join('')}<button class="btn line block" type="submit" data-confirm="Tap again to send">Send email</button>` : ''}</form>` : '<div class="empty">No unfinished payments.</div>'}`;
   },
   async searches(){
     const days = +(filter.days || 30);
@@ -1387,6 +1400,11 @@ document.addEventListener('submit', async e => {
       if (!ids.length){ toast('Tick at least one person.'); break; }
       if (!btn.dataset.armed){ btn.dataset.armed = '1'; const o = btn.innerHTML; btn.textContent = `Tap again to email ${ids.length}`; setTimeout(() => { if (btn.isConnected){ delete btn.dataset.armed; btn.innerHTML = o; } }, 3500); break; }
       run(btn, async () => { const r = await API.rpc('admin_email_available', {p_users:ids, p_name:name}); if (!r.queued) throw new Error('Nothing sent. They already got this email today.'); }, 'Emails are on the way.'); break; }
+    case 'f-unpaid': {
+      const ids = [...document.querySelectorAll('.up-u:checked')].map(c => c.value), b = e.submitter || btn;
+      if (!ids.length){ toast('Tick at least one person.'); break; }
+      if (!b.dataset.armed){ b.dataset.armed = '1'; const o = b.innerHTML; b.textContent = `Tap again to email ${ids.length}`; setTimeout(() => { if (b.isConnected){ delete b.dataset.armed; b.innerHTML = o; } }, 3500); break; }
+      run(b, async () => { const r = await API.rpc('admin_email_unpaid', {p_users:ids}); if (!r.queued) throw new Error('Nothing sent. They already got this email today.'); }, 'Emails are on the way.'); break; }
     case 'f-hsearch': filter.hq = val('h-q'); show('hosts', true); break;
     case 'f-user': run(btn, () => API.rpc('admin_update_user', {p_id:f.dataset.id, p_status:val('u-status'), p_verified:chk('u-ver'), p_is_admin:chk('u-admin'), p_note:val('u-note')}), 'User updated.'); break;
     case 'f-adjust': {
