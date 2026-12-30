@@ -815,12 +815,20 @@ function txnView(r){
 async function findTx(ref){ try { cache.search = await API.rpc('admin_txn_search', {p_ref:ref}); filter.sq = ref; closeSheet(); await show('search', true); } catch(e){ toast(e.message); } }
 function achatMsg(m){
   const cls = m.role === 'SYSTEM' ? 'user' : m.role === 'ADMIN' ? 'admin' : 'user';
-  return `<div class="msg ${cls}" ${m.role === 'SYSTEM' ? 'style="opacity:.75;font-style:italic"' : ''}><b class="sm">${m.role === 'SYSTEM' ? 'SplitSub' : m.role === 'ADMIN' ? 'Support' : '@' + esc(m.sender) + ' (' + m.role.toLowerCase() + ')'}</b><br>${esc(m.body)}${m.deleted ? ' <i class="muted xs">(deleted by the sender, kept for support)</i>' : ''}${m.edited ? ' <i class="muted xs">(edited)</i>' : ''}${(m.history || []).map(h => `<br><span class="muted xs">Before the edit (${fmtDT(h.at)}): ${esc(h.body)}</span>`).join('')}<br><span class="muted xs">${fmtDT(m.created_at)}</span></div>`;
+  return `<div class="msg ${cls}" style="white-space:pre-wrap${m.role === 'SYSTEM' ? ';opacity:.75;font-style:italic' : ''}"><b class="sm">${m.role === 'SYSTEM' ? 'SplitSub' : m.role === 'ADMIN' ? 'Support' : '@' + esc(m.sender) + ' (' + m.role.toLowerCase() + ')'}</b><br>${esc(m.body)}${m.deleted ? ' <i class="muted xs">(deleted by the sender, kept for support)</i>' : ''}${m.edited ? ' <i class="muted xs">(edited)</i>' : ''}${(m.history || []).map(h => `<br><span class="muted xs">Before the edit (${fmtDT(h.at)}): ${esc(h.body)}</span>`).join('')}<br><span class="muted xs">${fmtDT(m.created_at)}</span></div>`;
+}
+async function sendTip(el, mid, sendFn, after){
+  if (!el.dataset.armed){ el.dataset.armed = '1'; const o = el.innerHTML; el.textContent = 'Tap again to send'; setTimeout(() => { if (el.isConnected){ delete el.dataset.armed; el.innerHTML = o; } }, 3500); return; }
+  el.disabled = true;
+  try { const tip = await API.rpc('order_tip', {p_membership:mid}); await API.rpc(sendFn, {p_membership:mid, p_body:tip}); toast('Tip sent.'); await after(); }
+  catch(err){ toast(err.message || 'Something went wrong.'); }
+  el.disabled = false; delete el.dataset.armed; el.textContent = 'Send tip';
 }
 async function chatSheet(mid){
   let c; try { c = await API.rpc('admin_order_chat', {p_membership:mid}); } catch(e){ toast(e.message); return; }
   const o = c.order;
   openSheet(`${esc(o.service)} · ${esc(o.txn_ref || '')}`, `
+    <div style="display:flex;justify-content:flex-end"><button class="btn sm soft" type="button" data-act="sendtip" data-id="${mid}">Send tip</button></div>
     <div class="kv"><div><span>Buyer → host</span><b>@${esc(o.buyer)} → @${esc(o.host)}</b></div><div><span>Status</span><b>${esc(o.order_status.toLowerCase())}${o.dispute ? ' · report ' + esc(o.dispute.status.toLowerCase()) : ''}</b></div><div><span>Access sent to</span><b>${esc(o.contact || '—')} (${esc(o.access_status.toLowerCase())})</b></div></div>
     <div style="display:grid;gap:8px;max-height:44vh;overflow:auto" id="achat-box">${c.messages.map(achatMsg).join('') || '<p class="muted sm">No messages yet.</p>'}</div>
     <form class="form" id="f-achat" data-id="${mid}" novalidate><div class="field"><label for="ac-body">Message to buyer and host</label><textarea id="ac-body" maxlength="2000"></textarea></div><button class="btn primary" type="submit">Send as support</button></form>
@@ -1256,6 +1264,7 @@ document.addEventListener('click', async e => {
     case 'host': hostSheet(id); break;
     case 'userid': closeSheet(); userSheet(id); break;
     case 'achat': chatSheet(id); break;
+    case 'sendtip': sendTip(el, id, 'admin_order_send', () => chatSheet(id)); break;
     case 'findtx': findTx(v); break;
     case 'proofsheet': proofSheet(id); break;
     case 'depsheet': depSheet(id); break;

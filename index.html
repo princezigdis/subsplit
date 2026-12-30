@@ -1271,6 +1271,13 @@ document.addEventListener('click', async e => {
     else if (act === 'del2'){ btn.disabled = true; await API.rpc('order_delete_message', {p_id:mid}); await chatRefresh(CHAT.id); toast('Message deleted.'); }
   } catch(err){ toast(err.message || 'Something went wrong.'); try { await chatRefresh(CHAT.id); } catch(_){} }
 });
+async function sendTip(el, mid, sendFn, after){
+  if (!el.dataset.armed){ el.dataset.armed = '1'; const o = el.innerHTML; el.textContent = 'Tap again to send'; setTimeout(() => { if (el.isConnected){ delete el.dataset.armed; el.innerHTML = o; } }, 3500); return; }
+  el.disabled = true;
+  try { const tip = await API.rpc('order_tip', {p_membership:mid}); await API.rpc(sendFn, {p_membership:mid, p_body:tip}); toast('Tip sent.'); await after(); }
+  catch(err){ toast(err.message || 'Something went wrong.'); }
+  el.disabled = false; delete el.dataset.armed; el.textContent = 'Send tip';
+}
 async function chatSheet(mid, keepScroll){
   if (needAuth()) return;
   let c;
@@ -1280,7 +1287,7 @@ async function chatSheet(mid, keepScroll){
   const mine = S.subs.find(x => x.id === mid), canComplete = buyer && mine && mine.can_complete;
   stopChat(); CHAT.id = mid;
   openSheet('Order chat', `
-    <div class="row">${tile(o)}<div class="grow"><h3 style="font-size:18px">${esc(o.service)}</h3><p class="muted xs">Order ${esc(o.txn_ref || '')} · ${esc(stateTxt)}</p></div></div>
+    <div class="row">${tile(o)}<div class="grow"><h3 style="font-size:18px">${esc(o.service)}</h3><p class="muted xs">Order ${esc(o.txn_ref || '')} · ${esc(stateTxt)}</p></div>${c.role === 'HOST' || c.role === 'ADMIN' ? `<button class="btn soft sm" type="button" data-act="sendtip" data-id="${mid}" style="flex:none">Send tip</button>` : ''}</div>
     <div class="chat-box" id="chat-box">${chatHTML(c.messages)}</div>
     <p class="chat-hint">Double-tap your own message to edit or delete it.</p>
     <form class="chat-form" id="f-chat" data-id="${mid}" novalidate><textarea id="ch-body" maxlength="2000" placeholder="Write a message…" aria-label="Message"></textarea><button class="btn primary" type="submit" aria-label="Send">${ic('up')}</button></form>
@@ -1949,6 +1956,7 @@ document.addEventListener('click', async e => {
     case 'copy': copyText(v); break;
     case 'wa': window.open(waUrl(), '_blank', 'noopener'); break;
     case 'chat': chatSheet(id); break;
+    case 'sendtip': sendTip(el, id, 'order_send', async () => { await chatRefresh(id); const l = $('#chat-box'); if (l) l.scrollTop = l.scrollHeight; }); break;
     case 'receipt': receiptSheet(id); break;
     case 'rcptpdf': downloadReceipt(); break;
     case 'rcptprint': printReceipt(); break;
