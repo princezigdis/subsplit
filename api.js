@@ -123,6 +123,9 @@
       const j = await call('/auth/v1/token?grant_type=password', { body: { email, password }, auth: false });
       save(toSession(j));
     },
+    // "Continue with Google": shown only when Google is switched on in Supabase. Comes back with #access_token (consumeAuthRedirect).
+    async googleEnabled() { try { const j = await call('/auth/v1/settings', { method: 'GET', auth: false }); return !!(j && j.external && j.external.google); } catch (e) { return false; } },
+    googleUrl() { return BASE + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(here()); },
     async signOut() { try { await call('/auth/v1/logout', { body: {} }); } catch (e) { /* already signed out */ } save(null); },
     forgetSession() { save(null); },
     // Sends a 6-digit code (not a link). Finish with verifyCode(email, code, 'recovery') then updatePassword().

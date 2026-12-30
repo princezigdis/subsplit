@@ -1569,6 +1569,10 @@ function authSheet(mode = 'in'){
   const up = mode === 'up';
   openSheet(up ? 'Create your account' : 'Welcome back', `
     <div class="tabs" role="tablist"><button role="tab" data-act="authmode" data-v="in" aria-selected="${!up}">Sign in</button><button role="tab" data-act="authmode" data-v="up" aria-selected="${up}">Create account</button></div>
+    <div id="g-box" class="form" hidden style="margin-bottom:12px">
+      <button class="btn block" type="button" data-act="google" style="border-color:var(--muted)"><b aria-hidden="true">G</b> Continue with Google</button>
+      <p class="muted xs" style="text-align:center">No password needed. By continuing you agree to our <a href="/terms.html" target="_blank" rel="noopener">Terms</a>, <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/user-policy.html" target="_blank" rel="noopener">User Policy</a>.<br>Or use your email below.</p>
+    </div>
     <form class="form" id="${up ? 'f-signup' : 'f-signin'}" novalidate>
       ${up ? `<div class="field"><label for="a-name">Full name</label><input id="a-name" autocomplete="name"></div>
       <div class="field"><label for="a-phone">Phone number</label><input id="a-phone" inputmode="tel" autocomplete="tel" placeholder="0803 123 4567"></div>` : ''}
@@ -1578,6 +1582,14 @@ function authSheet(mode = 'in'){
       <button class="btn primary block" type="submit">${up ? 'Create account' : 'Sign in'}</button>
       ${up ? '<p class="muted xs" style="text-align:center">By creating an account you agree to our <a href="/terms.html" target="_blank" rel="noopener">Terms</a>, <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> and <a href="/user-policy.html" target="_blank" rel="noopener">User Policy</a>.</p>' : '<button class="link" type="button" data-act="forgot">Forgot your password?</button>'}
     </form>`);
+  showGoogle();
+}
+// Google refuses to sign people in inside some apps' own browsers (Facebook, Instagram, TikTok...), so hide the button there.
+let GOOGLE_ON = null;
+async function showGoogle(){
+  if (/FBAN|FBAV|Instagram|BytedanceWebview|musical_ly|Snapchat|; wv\)/i.test(navigator.userAgent) || !API.googleEnabled) return;
+  if (GOOGLE_ON === null) GOOGLE_ON = await API.googleEnabled() || null;
+  const b = $('#g-box'); if (b && GOOGLE_ON) b.hidden = false;
 }
 function passwordSheet(title){
   openSheet(title || 'Change password', `<form class="form" id="f-pass" novalidate><div class="field"><label for="np">New password</label><input id="np" type="password" autocomplete="new-password" placeholder="At least 8 characters"></div><button class="btn primary block" type="submit">Save password</button></form>`);
@@ -1911,6 +1923,7 @@ document.addEventListener('click', async e => {
     case 'pause': if (await run(el, () => API.rpc('host_set_paused', {p_listing:id, p_paused:v === '1'}), v === '1' ? 'Listing paused.' : 'Listing is live again.')) closeSheet(); break;
     case 'auth': authSheet('in'); break;
     case 'authmode': authSheet(v); break;
+    case 'google': location.href = API.googleUrl(); break;
     case 'forgot': { const em = $('#a-email').value.trim(); if (!em){ toast('Type your email above first.'); break; }
       if (await run(el, () => API.resetPassword(em))) codeSheet(em, 'recovery'); break; }
     case 'resendcode': { const f = $('#f-code'); if (!f) break;
