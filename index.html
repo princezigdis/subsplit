@@ -279,7 +279,7 @@ details.card ul{padding-left:18px;display:grid;gap:6px}
 .cm .avsp{width:26px;flex:none}
 .cm .col{display:flex;flex-direction:column;min-width:0;max-width:80%}
 .cm.me .col{align-items:flex-end}
-.bub{padding:8px 12px 5px;border-radius:18px;font-size:14.5px;line-height:1.4;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap;min-width:0;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.bub{padding:8px 12px 5px;border-radius:18px;font-size:14.5px;line-height:1.4;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap;min-width:0;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .bub a{color:inherit;text-decoration:underline}
 .cm.me .bub{background:var(--brand);color:var(--brand-ink);border-bottom-right-radius:5px}
 .cm.them .bub{background:var(--surface-2);color:var(--ink);border-bottom-left-radius:5px}
@@ -1318,7 +1318,7 @@ function chatHTML(msgs){
     }
     const av = mine ? '' : (cont ? '<span class="avsp"></span>' : `<span class="av">${avatarOk(m.avatar_id) && !adm ? avatarSVG(m.avatar_id) : ''}</span>`);
     const name = mine || cont ? '' : `<span class="who">${adm ? 'SplitSub support' : '@' + esc(m.sender)} <span class="xs" style="font-weight:500">· ${adm ? 'support' : esc(m.role.toLowerCase())}</span></span>`;
-    out += `<div class="cm ${side}${adm ? ' adm' : ''}${cont ? ' cont' : ''}">${av}<div class="col"><div class="bub"${mine ? ` data-mid="${m.id}" data-body="${esc(m.body)}"` : ''}>${name}${linkify(m.body)}<span class="tm">${m.edited ? 'edited · ' : ''}${hm(m.created_at)}${mine && !adm ? `<span class="tk${m.seen ? ' seen' : ''}" role="img" aria-label="${m.seen ? 'Seen' : 'Sent'}">${m.seen ? '✓✓' : '✓'}</span>` : ''}</span></div></div></div>`;
+    out += `<div class="cm ${side}${adm ? ' adm' : ''}${cont ? ' cont' : ''}">${av}<div class="col"><div class="bub" data-copy="${esc(m.body)}"${mine ? ` data-mid="${m.id}" data-body="${esc(m.body)}"` : ''}>${name}${linkify(m.body)}<span class="tm">${m.edited ? 'edited · ' : ''}${hm(m.created_at)}${mine && !adm ? `<span class="tk${m.seen ? ' seen' : ''}" role="img" aria-label="${m.seen ? 'Seen' : 'Sent'}">${m.seen ? '✓✓' : '✓'}</span>` : ''}</span></div></div></div>`;
   }
   return out || '<p class="muted sm" style="text-align:center">No messages yet. Say hello.</p>';
 }
@@ -1336,7 +1336,26 @@ function msgOptions(bub){
   CHAT.edit = bub.dataset.mid; CHAT.optAt = Date.now();
   col.insertAdjacentHTML('beforeend', `<div class="mopt" data-mid="${bub.dataset.mid}"><button class="pr" data-mact="edit">Edit</button><button class="dg" data-mact="del">Delete</button><button data-mact="cancel">Close</button></div>`);
 }
+// press and hold any message: Copy
+let HOLD = null, HELD = 0;
+const holdEnd = () => { if (HOLD){ clearTimeout(HOLD.t); HOLD = null; } };
+function copyOption(bub){
+  const col = bub.parentElement; document.querySelectorAll('.chat-box .mopt').forEach(x => x.remove());
+  if (col.querySelector('textarea.edt')) return;
+  CHAT.edit = bub.dataset.mid || 'copy'; CHAT.optAt = Date.now(); HELD = Date.now(); LASTTAP = {id:null, t:0};
+  col.insertAdjacentHTML('beforeend', `<div class="mopt"><button class="pr" data-mact="copy">Copy</button><button data-mact="cancel">Close</button></div>`);
+  col.lastElementChild.scrollIntoView({block:'nearest'});
+}
+document.addEventListener('pointerdown', e => {
+  holdEnd();
+  const bub = e.target.closest && e.target.closest('.chat-box .bub[data-copy]');
+  if (bub) HOLD = {x:e.clientX, y:e.clientY, t:setTimeout(() => { HOLD = null; if (bub.isConnected) copyOption(bub); }, 500)};
+});
+document.addEventListener('pointermove', e => { if (HOLD && Math.hypot(e.clientX - HOLD.x, e.clientY - HOLD.y) > 10) holdEnd(); });
+['pointerup','pointercancel','scroll'].forEach(n => document.addEventListener(n, holdEnd, true));
+document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.chat-box .bub')) e.preventDefault(); });
 document.addEventListener('click', async e => {
+  if (HELD && Date.now() - HELD < 700 && e.target.closest && e.target.closest('.chat-box .bub')){ e.preventDefault(); HELD = 0; return; }
   const bub = e.target.closest && e.target.closest('.chat-box .bub[data-mid]');
   if (bub && !e.target.closest('a')){
     const id = bub.dataset.mid, now = Date.now();
@@ -1347,6 +1366,7 @@ document.addEventListener('click', async e => {
   const box = btn.closest('.mopt') || btn.closest('.col'), mid = (btn.closest('[data-mid]') || {dataset:{}}).dataset.mid, act = btn.dataset.mact, col = btn.closest('.col');
   try {
     if (act === 'cancel'){ CHAT.edit = null; col.querySelectorAll('.mopt').forEach(x => x.remove()); const t = col.querySelector('textarea.edt'); if (t){ await chatRefresh(CHAT.id); } }
+    else if (act === 'copy'){ const text = col.querySelector('.bub').dataset.copy || ''; CHAT.edit = null; col.querySelectorAll('.mopt').forEach(x => x.remove()); await copyText(text); }
     else if (act === 'edit'){
       const bubEl = col.querySelector('.bub'), msgText = bubEl.dataset.body || '';
       col.innerHTML = `<textarea class="edt" maxlength="2000" aria-label="Edit message"></textarea><div class="mopt" data-mid="${mid}"><button class="pr" data-mact="save">Save</button><button data-mact="cancel">Cancel</button></div>`;
@@ -1404,7 +1424,7 @@ async function chatSheet(mid, keepScroll){
   openSheet('Order chat', `
     <div class="row">${tile(o)}<div class="grow"><h3 style="font-size:18px">${esc(o.service)}</h3><p class="muted xs">Order ${esc(o.txn_ref || '')} · ${esc(stateTxt)}</p></div>${c.role === 'HOST' || c.role === 'ADMIN' ? `<button class="btn soft sm" type="button" data-act="sendtip" data-id="${mid}" style="flex:none">Send tip</button>` : ''}</div>
     <div class="chat-box" id="chat-box">${chatHTML(c.messages)}</div>
-    <p class="chat-hint">Double-tap your own message to edit or delete it.</p>
+    <p class="chat-hint">Press and hold a message to copy it. Double-tap your own message to edit or delete it.</p>
     <form class="chat-form" id="f-chat" data-id="${mid}" novalidate><textarea id="ch-body" maxlength="2000" placeholder="Write a message…" aria-label="Message"></textarea><button class="btn primary" type="submit" aria-label="Send">${ic('up')}</button></form>
     <div class="wrap-row">
       ${canComplete ? `<button class="btn primary sm" data-act="complete" data-id="${mid}" data-chat="1">Mark completed</button>` : ''}
