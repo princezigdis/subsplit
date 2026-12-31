@@ -286,6 +286,8 @@ details.card ul{padding-left:18px;display:grid;gap:6px}
 .cm.adm .bub{background:var(--accent-soft);color:var(--accent-ink)}
 .bub .who{display:block;font-size:12px;font-weight:700;margin-bottom:2px;opacity:.85}
 .bub .tm{display:block;text-align:right;font-size:11px;opacity:.7;margin-top:2px}
+.tk{margin-left:4px;letter-spacing:-3px;padding-right:3px;font-weight:700}
+.tk.seen{color:#7fd4ff;opacity:1}
 .bub.del{font-style:italic;background:transparent!important;border:1px dashed var(--line);color:var(--muted)!important;padding:6px 12px}
 .dsep{align-self:center;font-size:12px;font-weight:600;color:var(--muted);background:var(--surface-2);border-radius:10px;padding:3px 12px;margin:10px 0 4px}
 .sysmsg{align-self:center;max-width:92%;text-align:center;font-size:12.5px;color:var(--muted);border:1px dashed var(--line);border-radius:12px;padding:6px 12px;margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -1227,7 +1229,7 @@ function chatHTML(msgs){
     }
     const av = mine ? '' : (cont ? '<span class="avsp"></span>' : `<span class="av">${avatarOk(m.avatar_id) && !adm ? avatarSVG(m.avatar_id) : ''}</span>`);
     const name = mine || cont ? '' : `<span class="who">${adm ? 'SplitSub support' : '@' + esc(m.sender)} <span class="xs" style="font-weight:500">· ${adm ? 'support' : esc(m.role.toLowerCase())}</span></span>`;
-    out += `<div class="cm ${side}${adm ? ' adm' : ''}${cont ? ' cont' : ''}">${av}<div class="col"><div class="bub"${mine ? ` data-mid="${m.id}" data-body="${esc(m.body)}"` : ''}>${name}${linkify(m.body)}<span class="tm">${m.edited ? 'edited · ' : ''}${hm(m.created_at)}</span></div></div></div>`;
+    out += `<div class="cm ${side}${adm ? ' adm' : ''}${cont ? ' cont' : ''}">${av}<div class="col"><div class="bub"${mine ? ` data-mid="${m.id}" data-body="${esc(m.body)}"` : ''}>${name}${linkify(m.body)}<span class="tm">${m.edited ? 'edited · ' : ''}${hm(m.created_at)}${mine && !adm ? `<span class="tk${m.seen ? ' seen' : ''}" role="img" aria-label="${m.seen ? 'Seen' : 'Sent'}">${m.seen ? '✓✓' : '✓'}</span>` : ''}</span></div></div></div>`;
   }
   return out || '<p class="muted sm" style="text-align:center">No messages yet. Say hello.</p>';
 }
@@ -1271,6 +1273,30 @@ document.addEventListener('click', async e => {
     else if (act === 'del2'){ btn.disabled = true; await API.rpc('order_delete_message', {p_id:mid}); await chatRefresh(CHAT.id); toast('Message deleted.'); }
   } catch(err){ toast(err.message || 'Something went wrong.'); try { await chatRefresh(CHAT.id); } catch(_){} }
 });
+// the message shows at once with a clock; it turns into a tick when the server has it
+function sendChat(mid, body){
+  const input = $('#ch-body'), list = $('#chat-box'); let temp = null;
+  if (input) input.value = '';
+  CHAT.sentAt = Date.now();
+  if (list){
+    list.insertAdjacentHTML('beforeend', `<div class="cm me"><div class="col"><div class="bub">${linkify(body)}<span class="tm">🕓 Sending</span></div></div></div>`);
+    temp = list.lastElementChild; list.scrollTop = list.scrollHeight;
+  }
+  CHAT.queue = (CHAT.queue || Promise.resolve()).then(async () => {
+    try { await API.rpc('order_send', {p_membership:mid, p_body:body}); }
+    catch(err){
+      if (temp) temp.remove();
+      const box = $('#ch-body'); if (box && String(CHAT.id) === String(mid) && !box.value) box.value = body;
+      toast(err.message || 'Message not sent. Try again.'); return;
+    }
+    if (temp && temp.isConnected) temp.querySelector('.tm').innerHTML = `${hm(Date.now())}<span class="tk">✓</span>`;
+    if (String(CHAT.id) !== String(mid)) return;
+    CHAT.busy = 0; CHAT.ping = null;
+    // if another message is still on its way, the last one does the refresh
+    if ([...document.querySelectorAll('#chat-box .tm')].some(t => t.textContent.includes('Sending'))) return;
+    try { await chatRefresh(mid); const l = $('#chat-box'); if (l) l.scrollTop = l.scrollHeight; } catch(e){}
+  });
+}
 async function sendTip(el, mid, sendFn, after){
   if (!el.dataset.armed){ el.dataset.armed = '1'; const o = el.innerHTML; el.textContent = 'Tap again to send'; setTimeout(() => { if (el.isConnected){ delete el.dataset.armed; el.innerHTML = o; } }, 3500); return; }
   el.disabled = true;
@@ -1300,22 +1326,27 @@ async function chatSheet(mid, keepScroll){
     <p class="muted xs">SplitSub support can read this chat and step in if needed. Never share passwords for other accounts.</p>`);
   const box = $('#chat-box'); box.scrollTop = box.scrollHeight;
   CHAT.sig = JSON.stringify(c.messages); CHAT.count = c.messages.length; CHAT.busy = 0; CHAT.optAt = 0;
+  CHAT.ping = null;
   CHAT.tick = async () => {
     if ($('#sheet').hidden || CHAT.id !== mid || !$('#chat-box')){ stopChat(); return; }
     // one request at a time; a request that the phone froze is given up on after 8 seconds
     const started = Date.now(); if (started - CHAT.busy < 8000) return; CHAT.busy = started;
     try {
+      // ask only "anything new?" first; the messages are downloaded when something changed
+      const ping = await API.rpc('order_chat_ping', {p_membership:mid}).catch(() => null);
+      if (CHAT.busy !== started || (ping !== null && ping === CHAT.ping)) return;
       const n = await API.rpc('order_chat', {p_membership:mid}), sig = JSON.stringify(n.messages), b = $('#chat-box');
-      if (CHAT.id !== mid || !b || sig === CHAT.sig || CHAT.busy !== started) return;
+      if (CHAT.id !== mid || !b || CHAT.busy !== started) return;
+      if (sig === CHAT.sig){ CHAT.ping = ping; return; }
       // never redraw over a message being edited; an Edit/Delete bar left open stops counting after 8 seconds
       if (b.querySelector('textarea.edt') || (CHAT.edit && Date.now() - CHAT.optAt < 8000)) return;
       const grew = n.messages.length > CHAT.count, near = b.scrollHeight - b.scrollTop - b.clientHeight < 200;
-      CHAT.sig = sig; CHAT.count = n.messages.length; CHAT.edit = null;
+      CHAT.sig = sig; CHAT.count = n.messages.length; CHAT.edit = null; CHAT.ping = ping;
       b.innerHTML = chatHTML(n.messages);
       if (near) b.scrollTop = b.scrollHeight; else if (grew) toast('New message below.');
     } catch(e){} finally { if (CHAT.busy === started) CHAT.busy = 0; }
   };
-  CHAT.timer = setInterval(() => { if (!document.hidden) CHAT.tick(); }, 3000);
+  CHAT.timer = setInterval(() => { if (!document.hidden) CHAT.tick(); }, 1500);
 }
 
 /* ---------- receipts (PDF made in the browser; print view as backup) ---------- */
@@ -2172,17 +2203,8 @@ document.addEventListener('submit', async e => {
       break; }
     case 'f-chat': {
       const body = val('ch-body').trim(), mid = f.dataset.id;
-      if (!body){ toast('Write a message first.'); break; }
-      if (btn.disabled) break;
-      btn.disabled = true;
-      try {
-        await API.rpc('order_send', {p_membership:mid, p_body:body});
-        // keep the chat (and the keyboard) open: only the message list is refreshed
-        const box = $('#ch-body'); if (box && box.value.trim() === body) box.value = '';
-        await chatRefresh(mid);
-        const list = $('#chat-box'); if (list) list.scrollTop = list.scrollHeight;
-      } catch(err){ toast(err.message); }
-      btn.disabled = false; break; }
+      if (!body){ if (Date.now() - (CHAT.sentAt || 0) > 1500) toast('Write a message first.'); break; }
+      sendChat(mid, body); break; }
     case 'f-suggest': {
       const name = val('sg-name').trim();
       if (!S.me){ authSheet('in'); break; }
