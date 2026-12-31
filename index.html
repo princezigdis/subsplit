@@ -983,7 +983,7 @@ function viewAccount(){
   </div>
   ${creatorHTML()}
   ${S.refs ? `<div class="card"><h3>Invite friends</h3>
-    <p class="sm muted">Share your code. When a friend signs up with it and makes a first purchase, you both can earn rewards while a promotion is running.</p>
+    <p class="sm muted">Share your link. When a friend signs up with it and makes their first payment, you get half of our service fee in your wallet.</p>
     <div class="kv"><div><span>Your code</span><b>${esc(S.refs.code)}</b></div><div><span>Friends invited</span><b>${S.refs.invited}</b></div><div><span>Rewarded</span><b>${S.refs.rewarded} · ${naira(S.refs.earned_kobo)}</b></div></div>
     <div class="wrap-row"><button class="btn primary sm" data-act="shareref">${ic('share')} Share invite link</button><button class="btn line sm" data-act="copy" data-v="${esc(S.refs.code)}">${ic('copy')} Copy code</button></div></div>` : ''}
   <div class="card"><h3>Collaborate or invest</h3>
