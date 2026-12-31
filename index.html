@@ -941,7 +941,7 @@ function viewWallet(){
   <div class="money">
     <div class="lbl"><span>Available balance</span><button class="eye" data-act="hide" aria-label="${UI.hide ? 'Show' : 'Hide'} balance">${ic(UI.hide ? 'eyeoff' : 'eye')}</button></div>
     <div class="big num">${money(b.available_kobo)}</div>
-    <p class="xs" style="opacity:.85">Deposits ${money(b.wallet_kobo)} · Released earnings ${money(b.earnings_kobo)}. You can withdraw all of it any time.</p>
+    <p class="xs" style="opacity:.85">Deposits ${money(b.wallet_kobo)} · Released earnings ${money(b.earnings_kobo)}. ${(b.withdrawable_kobo ?? b.available_kobo) < b.available_kobo ? `You can withdraw up to ${money(b.withdrawable_kobo)}.` : 'You can withdraw all of it any time.'}</p>
     <div class="two"><button class="btn" data-act="fund">${ic('plus')} Add money</button><button class="btn ghost" data-act="withdraw">${ic('up')} Withdraw</button></div>
   </div>
   <div class="card">
@@ -1581,7 +1581,7 @@ function calcFees(){
 }
 function calcWithdraw(){
   const a = $('#w-amt'), out = $('#w-calc'); if (!a || !out) return;
-  const k = toKobo(a.value), min = settings().min_withdrawal_kobo, av = bal().available_kobo;
+  const k = toKobo(a.value), min = settings().min_withdrawal_kobo, av = bal().withdrawable_kobo ?? bal().available_kobo;
   out.innerHTML = k <= 0 ? '' : k < min ? `<div><span>Minimum withdrawal</span><b>${naira(min)}</b></div>` : k > av ? `<div><span>You can withdraw up to</span><b>${naira(av)}</b></div>`
     : `<div><span>Amount</span><b class="num">${naira(k)}</b></div><div><span>Withdrawal fee</span><b class="num">−${naira(WFEE(k))}</b></div><div class="total"><span>You receive</span><b class="num">${naira(k - WFEE(k))}</b></div>`;
 }
@@ -1914,14 +1914,15 @@ function partnerSheet(){
 function withdrawSheet(){
   if (needAuth()) return;
   const b = bal(), s = settings();
-  if (b.available_kobo < s.min_withdrawal_kobo){
-    openSheet('Withdraw', `<p class="muted">The smallest withdrawal is <b>${naira(s.min_withdrawal_kobo)}</b>. Your available balance is ${naira(b.available_kobo)}.</p>${b.pending_kobo ? `<p class="tip">${naira(b.pending_kobo)} is in escrow and becomes available${b.pending_matures_at ? ' from ' + fmtDate(b.pending_matures_at) : ''}.</p>` : ''}<button class="btn primary block" data-act="fund">Add money</button>`);
+  const wa = b.withdrawable_kobo ?? b.available_kobo;
+  if (wa < s.min_withdrawal_kobo){
+    openSheet('Withdraw', `<p class="muted">The smallest withdrawal is <b>${naira(s.min_withdrawal_kobo)}</b>. You can withdraw ${naira(wa)} right now.</p>${b.pending_kobo ? `<p class="tip">${naira(b.pending_kobo)} is in escrow and becomes available${b.pending_matures_at ? ' from ' + fmtDate(b.pending_matures_at) : ''}.</p>` : ''}<button class="btn primary block" data-act="fund">Add money</button>`);
     return;
   }
   const banks = ['Access Bank','Ecobank','FCMB','Fidelity Bank','First Bank','GTBank','Kuda','Moniepoint','Opay','Palmpay','Polaris Bank','Stanbic IBTC','Sterling Bank','UBA','Union Bank','Wema Bank','Zenith Bank'];
   openSheet('Withdraw to bank', `<form class="form" id="f-withdraw" novalidate>
-    <div class="kv"><div><span>Available to withdraw</span><b class="num">${naira(b.available_kobo)}</b></div><div><span>Minimum withdrawal</span><b class="num">${naira(s.min_withdrawal_kobo)}</b></div><div><span>Withdrawal fee</span><b>${esc(feeShort())}</b></div></div>
-    <div class="field"><label for="w-amt">Amount to withdraw (₦)</label><input id="w-amt" inputmode="decimal" value="${(b.available_kobo / 100).toFixed(b.available_kobo % 100 ? 2 : 0)}"></div>
+    <div class="kv"><div><span>Available to withdraw</span><b class="num">${naira(wa)}</b></div><div><span>Minimum withdrawal</span><b class="num">${naira(s.min_withdrawal_kobo)}</b></div><div><span>Withdrawal fee</span><b>${esc(feeShort())}</b></div></div>
+    <div class="field"><label for="w-amt">Amount to withdraw (₦)</label><input id="w-amt" inputmode="decimal" value="${(wa / 100).toFixed(wa % 100 ? 2 : 0)}"></div>
     <div class="kv" id="w-calc"></div>
     <div class="field"><label for="w-bank">Bank</label><select id="w-bank">${banks.map(x => `<option>${x}</option>`).join('')}</select></div>
     <div class="field"><label for="w-acct">Account number</label><input id="w-acct" inputmode="numeric" maxlength="10" placeholder="10 digits"></div>
@@ -2329,7 +2330,8 @@ document.addEventListener('submit', async e => {
     case 'f-withdraw': {
       const d = {p_amount_kobo:toKobo(val('w-amt')), p_bank:val('w-bank'), p_account_number:val('w-acct').replace(/\D/g, ''), p_account_name:val('w-name')};
       if (d.p_amount_kobo < settings().min_withdrawal_kobo){ toast(`The smallest withdrawal is ${naira(settings().min_withdrawal_kobo)}.`); break; }
-      if (d.p_amount_kobo > bal().available_kobo){ toast(`You can withdraw up to ${naira(bal().available_kobo)}.`); break; }
+      const wmax = bal().withdrawable_kobo ?? bal().available_kobo;
+      if (d.p_amount_kobo > wmax){ toast(`You can withdraw up to ${naira(wmax)}.`); break; }
       if (d.p_account_number.length !== 10){ toast('Account numbers have 10 digits.'); break; }
       const wr = await run(btn, () => API.rpc('request_withdrawal', d));
       if (wr){ closeSheet(); toast(`Withdrawal requested. You will receive ${naira(wr.payout_kobo)} (fee ${naira(wr.fee_kobo)}).`); receiptSheet(wr.reference); }
