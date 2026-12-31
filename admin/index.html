@@ -102,6 +102,20 @@ button{font:inherit;color:inherit} h1,h2,h3{font-family:var(--f-display);margin:
 .pill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
 .pill.good{background:var(--good-soft);color:var(--good)} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)}
 .pill.neutral{background:var(--surface-2);color:var(--muted)} .pill.brand{background:var(--brand-soft);color:var(--brand-strong)}
+.mg{background:var(--surface);border-radius:16px;margin-top:10px;overflow:hidden;box-shadow:var(--shadow);min-width:0}
+.mhead,.mrow{display:flex;align-items:center;gap:11px;padding:10px 12px;cursor:pointer;min-width:0}
+.mrow{border-top:1px solid var(--line)}
+.mg.shut .mbody{display:none}
+.mtx{flex:1;min-width:0;display:block}
+.ml1,.ml2{display:flex;align-items:center;gap:6px;min-width:0}
+.ml1 b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ml2{font-size:13px;color:var(--muted);margin-top:2px}
+.mlast{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcode{flex:none;font-size:11.5px;font-weight:700;color:var(--brand-strong);background:var(--surface-2);border-radius:6px;padding:1px 6px}
+.mtime{margin-left:auto;flex:none;font-size:12px;color:var(--muted)}
+.mav{width:42px;height:42px;border-radius:50%;flex:none;background:var(--brand-soft);color:var(--brand-strong);display:grid;place-items:center;font-weight:700}
+.mchev{width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:0 4px 4px;flex:none}
+.mg.shut .mchev{transform:rotate(-45deg);margin-bottom:0}
 .tile{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font:800 16px var(--f-display);flex:none;overflow:hidden}
 .tile img{width:100%;height:100%;object-fit:cover}
 .rows{background:var(--surface);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
@@ -603,10 +617,29 @@ const PAGE = {
   },
 
   async chats(){
-    const list = cache.chats = await API.rpc('admin_order_chats', {p_search:filter.cq || ''});
-    return `<div class="ptitle"><h1>Messages</h1><span class="muted">${list.length} orders</span></div>
-    <form class="search" id="f-csearch"><input id="cq" placeholder="Order ID or username" value="${esc(filter.cq || '')}" autocapitalize="none"><button class="btn primary">Search</button></form>
-    <div class="rows">${list.length ? list.map(o => `<div class="tap" data-act="achat" data-id="${o.id}">${tile(o)}<span class="grow"><b>${esc(o.service)}</b> <span class="muted sm">${esc(o.txn_ref || '')}</span><br><span class="muted xs">@${esc(o.buyer)} ↔ @${esc(o.host)} · ${o.messages} message(s)${o.last_message ? ' · “' + esc(o.last_message) + '”' : ''}</span></span>${pill(MST, o.status)}</div>`).join('') : '<div><span class="muted">No orders match.</span></div>'}</div>`;
+    const all = cache.chats = await API.rpc('admin_order_chats', {p_search:filter.cq || ''});
+    const waiting = o => o.status === 'ACTIVE' && o.access_status === 'WAITING' && o.access_type !== 'LOGIN';
+    const list = filter.mf === 'waiting' ? all.filter(waiting) : filter.mf === 'reported' ? all.filter(o => o.status === 'DISPUTED') : all;
+    const groups = new Map();
+    list.forEach(o => { const k = o.listing_id || o.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); });
+    // a listing with a report first, then the newest message; people inside stay in seat order
+    const newest = g => Math.max(...g.map(o => new Date(o.chat_at || o.created_at).getTime()));
+    const bad = g => g.some(o => o.status === 'DISPUTED') ? 1 : 0;
+    const time = t => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString('en-GB', {hour:'numeric', minute:'2-digit'}) : d.toLocaleDateString('en-GB', {day:'numeric', month:'short'}); };
+    const row = o => `<div class="mrow" data-act="achat" data-id="${o.id}"><span class="mav">${esc((o.buyer || '?')[0].toUpperCase())}</span>
+      <span class="mtx"><span class="ml1"><b>${esc(o.buyer_name || '@' + o.buyer)}</b><span class="mcode">${esc((o.txn_ref || '').split('-').slice(1).join('-'))}</span><span class="mtime">${time(o.chat_at || o.created_at)}</span></span>
+      <span class="ml2"><span class="mlast">${o.last_message ? esc(o.last_message) : 'No messages yet'}</span>${waiting(o) ? '<span class="pill warn">Waiting</span>' : ''}${o.status !== 'ACTIVE' ? pill(MST, o.status) : ''}</span></span></div>`;
+    const html = [...groups.entries()].sort((a, b) => bad(b[1]) - bad(a[1]) || newest(b[1]) - newest(a[1])).map(([k, g]) => {
+      g.sort((a, b) => (a.seat_no || 0) - (b.seat_no || 0) || new Date(a.created_at) - new Date(b.created_at));
+      const o = g[0], shut = ACHAT.shut.has(k);
+      return `<section class="mg${shut ? ' shut' : ''}"><div class="mhead" data-act="mgroup" data-id="${k}">${tile(o)}
+        <span class="mtx"><span class="ml1"><b>${esc(o.service)}</b><span class="mcode">${esc(o.list_code || '')}</span></span><span class="ml2"><span class="mlast">${esc([o.plan, '@' + o.host].filter(Boolean).join(' · '))}</span></span></span>
+        <span class="muted sm">${g.length}</span><span class="mchev"></span></div><div class="mbody">${g.map(row).join('')}</div></section>`;
+    }).join('');
+    return `<div class="ptitle"><h1>Messages</h1><span class="muted">${list.length} orders · ${groups.size} listings</span></div>
+    <form class="search" id="f-csearch"><input id="cq" placeholder="Order number or username" value="${esc(filter.cq || '')}" autocapitalize="none"><button class="btn primary">Search</button></form>
+    ${chipsFor('mf', [['','All'],['waiting',`Waiting invite (${all.filter(waiting).length})`],['reported','Reported']], filter.mf || '')}
+    ${html || '<p class="muted">No orders match.</p>'}`;
   },
 
   async deposits(){
@@ -846,7 +879,7 @@ async function chatSheet(mid){
     } catch(e){}
   }, 4000);
 }
-const ACHAT = {timer:null, list:''};
+const ACHAT = {timer:null, list:'', shut:new Set()};
 // the Messages page picks up new chats by itself
 setInterval(async () => {
   if (page !== 'chats' || document.hidden || !$('#sheet').hidden || !$('#f-csearch') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)) return;
@@ -1264,6 +1297,7 @@ document.addEventListener('click', async e => {
     case 'host': hostSheet(id); break;
     case 'userid': closeSheet(); userSheet(id); break;
     case 'achat': chatSheet(id); break;
+    case 'mgroup': { if (el.closest('.mg').classList.toggle('shut')) ACHAT.shut.add(id); else ACHAT.shut.delete(id); break; }
     case 'sendtip': sendTip(el, id, 'admin_order_send', () => chatSheet(id)); break;
     case 'findtx': findTx(v); break;
     case 'proofsheet': proofSheet(id); break;
