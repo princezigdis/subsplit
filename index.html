@@ -288,6 +288,31 @@ details.card ul{padding-left:18px;display:grid;gap:6px}
 .bub .tm{display:block;text-align:right;font-size:11px;opacity:.7;margin-top:2px}
 .tk{margin-left:4px;letter-spacing:-3px;padding-right:3px;font-weight:700}
 .tk.seen{color:#7fd4ff;opacity:1}
+.mback{border:0;background:none;font-size:34px;line-height:1;color:var(--ink);padding:0 8px 4px 0;cursor:pointer}
+.msearch{width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:11px 16px;font:inherit;font-size:16px;margin-bottom:10px}
+.mg{background:var(--surface);border-radius:18px;margin-top:10px;overflow:hidden;box-shadow:0 1px 3px rgba(20,20,60,.07)}
+.mg[hidden],.mrow[hidden]{display:none}
+.mhead,.mrow{display:flex;align-items:center;gap:11px;width:100%;box-sizing:border-box;border:0;background:none;color:var(--ink);font:inherit;text-align:left;padding:10px 12px;cursor:pointer}
+.mrow{border-top:1px solid var(--line)}
+.mg.shut:not(.searching) .mbody{display:none}
+.mhead .tile{width:42px;height:42px;flex:none}
+.mtx{flex:1;min-width:0;display:block}
+.ml1,.ml2{display:flex;align-items:center;gap:6px;min-width:0}
+.ml1 b{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ml2{font-size:13.5px;color:var(--muted);margin-top:2px}
+.mlast{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ml2 .pill{flex:none;font-size:11px}
+.ml2 .tk{margin:0;flex:none}
+.mrow .tk.seen{color:var(--brand)}
+.mrow.unr .mlast{color:var(--ink);font-weight:700}
+.mcode{flex:none;font-size:11.5px;font-weight:700;color:var(--brand-strong);background:var(--surface-2);border-radius:6px;padding:1px 6px}
+.mtime{margin-left:auto;flex:none;font-size:12px;color:var(--muted);padding-left:4px}
+.mav{width:46px;height:46px;border-radius:50%;overflow:hidden;flex:none;background:var(--surface-2);display:flex;align-items:center;justify-content:center;font-weight:700}
+.mav svg{width:100%;height:100%}
+.mcount{display:flex;align-items:center;gap:3px;font-size:13px;color:var(--muted);flex:none}
+.mcount .ic{width:17px;height:17px}
+.mchev{width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:0 4px 4px;flex:none}
+.mg.shut .mchev{transform:rotate(-45deg);margin-bottom:0}
 .bub.del{font-style:italic;background:transparent!important;border:1px dashed var(--line);color:var(--muted)!important;padding:6px 12px}
 .dsep{align-self:center;font-size:12px;font-weight:600;color:var(--muted);background:var(--surface-2);border-radius:10px;padding:3px 12px;margin:10px 0 4px}
 .sysmsg{align-self:center;max-width:92%;text-align:center;font-size:12.5px;color:var(--muted);border:1px dashed var(--line);border-radius:12px;padding:6px 12px;margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -452,7 +477,7 @@ const hostTag = l => `<span class="host">${hostPic(l.host_avatar, 20)}@${esc(l.h
 
 /* ---------- state ---------- */
 let S = {catalog:null, listings:[], me:null, subs:[], hosting:[], wallet:null, notes:[], tickets:null, orders:[], requests:[], refs:null, creator:null};
-const UI = {tab:'explore', cat:'All', q:'', sort:'popular', access:'ANY', verified:false, maxPrice:0, subs:'all', hide:false};
+const UI = {tab:'explore', cat:'All', q:'', sort:'popular', access:'ANY', verified:false, maxPrice:0, subs:'all', hide:false, mf:'all', mq:'', mshut:new Set()};
 // The public link always opens on Explore. Only the "hide balance" choice is remembered on this device.
 try { UI.hide = !!JSON.parse(localStorage.getItem('subsplit-ui') || '{}').hide; } catch(e){}
 const saveUI = () => { try { localStorage.setItem('subsplit-ui', JSON.stringify({hide:UI.hide})); } catch(e){} };
@@ -991,7 +1016,55 @@ function creatorHTML(){
     ${(c.payouts || []).length ? `<details><summary class="sm">Payouts (${c.payouts.length})</summary><div class="rows-list">${c.payouts.map(p => `<div><span class="grow sm">${esc(p.period)}<br><span class="muted xs">${p.status === 'PAID' ? (p.method === 'WALLET' ? 'to your wallet' : 'to your bank') + ' · ' + fmtDate(p.paid_at) : 'being paid'}</span></span><b class="num">${naira(p.amount_kobo)}</b></div>`).join('')}</div></details>` : ''}
   </div>`;
 }
-const VIEWS = {explore:viewExplore, mysubs:viewMySubs, wallet:viewWallet, account:viewAccount};
+/* ---------- Messages: the same order chats, grouped by the listing ---------- */
+const msgWaiting = o => o.status === 'ACTIVE' && o.access_status === 'WAITING' && o.access_type !== 'LOGIN';
+function msgRow(o){
+  const host = o.role === 'HOST';
+  const name = host ? (o.counterparty_name || '@' + o.counterparty) : '@' + o.counterparty;
+  const code = (o.txn_ref || '').split('-').slice(1).join('-');
+  const when = o.chat_at || o.created_at;
+  const tick = o.last_message && o.last_mine ? `<span class="tk${o.last_seen ? ' seen' : ''}" aria-label="${o.last_seen ? 'Seen' : 'Sent'}">${o.last_seen ? '✓✓' : '✓'}</span>` : '';
+  const find = `${name} ${o.counterparty} ${o.txn_ref || ''} ${o.service} ${o.last_message || ''}`.toLowerCase();
+  return `<button type="button" class="mrow${o.unread ? ' unr' : ''}" data-act="chat" data-id="${o.id}" data-find="${esc(find)}">
+    <span class="mav">${avatarOk(o.counterparty_avatar) ? avatarSVG(o.counterparty_avatar) : esc((o.counterparty || '?')[0].toUpperCase())}</span>
+    <span class="mtx"><span class="ml1"><b>${esc(name)}</b><span class="mcode">${esc(code)}</span><span class="mtime">${dayKey(when) === dayKey(Date.now()) ? hm(when) : fmtShort(when)}</span></span>
+    <span class="ml2">${tick}<span class="mlast">${o.last_message ? esc(o.last_message) : 'No messages yet'}</span>${msgWaiting(o) ? '<span class="pill warn">Waiting</span>' : ''}${o.unread ? `<span class="pill bad">${o.unread}</span>` : ''}</span></span></button>`;
+}
+function viewMessages(){
+  const head = `<div class="ptitle"><div class="row" style="gap:6px"><button class="mback" data-act="tab" data-v="mysubs" aria-label="Back">‹</button><h1>Messages</h1></div></div>`;
+  if (!S.me) return head + signInPrompt('Your messages live here', 'Sign in to see your chats.');
+  const all = S.orders, unread = all.filter(o => o.unread), waiting = all.filter(msgWaiting);
+  const list = UI.mf === 'unread' ? unread : UI.mf === 'waiting' ? waiting : all;
+  const groups = new Map();
+  list.forEach(o => { const k = o.listing_id || o.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); });
+  // the listing with the newest message comes first; people inside stay in seat order
+  const newest = g => Math.max(...g.map(o => ts(o.chat_at || o.created_at)));
+  const html = [...groups.entries()].sort((a, b) => newest(b[1]) - newest(a[1])).map(([k, g]) => {
+    g.sort((a, b) => (a.seat_no || 0) - (b.seat_no || 0) || ts(a.created_at) - ts(b.created_at));
+    const o = g[0], n = g.reduce((t, x) => t + (x.unread || 0), 0), shut = UI.mshut.has(k);
+    return `<section class="mg${shut ? ' shut' : ''}">
+      <button type="button" class="mhead" data-act="mgroup" data-id="${k}" aria-expanded="${!shut}">${tile(o)}
+        <span class="mtx"><span class="ml1"><b>${esc(o.service)}</b></span><span class="ml2"><span class="mlast">${esc([o.plan, o.list_code].filter(Boolean).join(' · '))}</span></span></span>
+        ${n ? `<span class="pill bad">${n} new</span>` : `<span class="mcount">${ic('chat')}${g.length}</span>`}<span class="mchev" aria-hidden="true"></span></button>
+      <div class="mbody">${g.map(msgRow).join('')}</div></section>`;
+  }).join('');
+  const chips = [['all','All',all.length],['unread','Unread',unread.length],['waiting','Waiting invite',waiting.length]];
+  setTimeout(msgFilter, 0);
+  return `${head}
+    <input class="msearch" id="m-search" type="search" placeholder="Search name or order number" aria-label="Search messages" value="${esc(UI.mq)}">
+    <div class="chips scroll">${chips.map(([k, l, n]) => `<button class="chip" data-act="mfilter" data-v="${k}" aria-pressed="${UI.mf === k}">${l} <span class="n">${n}</span></button>`).join('')}</div>
+    ${html || `<div class="empty"><b>${all.length ? 'Nothing here' : 'No messages yet'}</b><span>${all.length ? 'Choose another tab.' : 'Every purchase gets a chat with the host.'}</span></div>`}`;
+}
+function msgFilter(){
+  const q = UI.mq.trim().toLowerCase();
+  document.querySelectorAll('.mg').forEach(g => {
+    let any = false;
+    g.querySelectorAll('.mrow').forEach(r => { const ok = !q || r.dataset.find.includes(q); r.hidden = !ok; any = any || ok; });
+    g.hidden = !any; g.classList.toggle('searching', !!q);
+  });
+}
+
+const VIEWS = {messages:viewMessages, explore:viewExplore, mysubs:viewMySubs, wallet:viewWallet, account:viewAccount};
 
 /* =====================================================================
    SHEETS
@@ -1984,7 +2057,9 @@ document.addEventListener('click', async e => {
     case 'move': moveSheet(); break;
     case 'earnInfo': earnInfoSheet(); break;
     case 'notes': notesSheet(); break;
-    case 'inbox': UI.subs = 'orders'; go('mysubs'); break;
+    case 'inbox': UI.mq = ''; go('messages'); break;
+    case 'mfilter': UI.mf = v; render(); break;
+    case 'mgroup': { const g = el.closest('.mg'); const shut = g.classList.toggle('shut'); el.setAttribute('aria-expanded', String(!shut)); if (shut) UI.mshut.add(id); else UI.mshut.delete(id); break; }
     case 'avatars': avatarSheet(); break;
     case 'savings': savingsSheet(); break;
     case 'gift': giftSheet(id); break;
@@ -2017,6 +2092,7 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'm-search'){ UI.mq = e.target.value; msgFilter(); return; }
   if (e.target.id === 'w-amt') calcWithdraw();
   if (e.target.id === 'fc-buy' || e.target.id === 'fc-wd') calcFees();
   if (e.target.id === 'q'){ UI.q = e.target.value; clearTimeout(window.__sq); window.__sq = setTimeout(() => { const t = UI.q.trim(); if (t.length > 1) API.rpc('log_search', {p_term:t, p_results:filtered().length}).catch(() => {}); }, 1500); const items = filtered(); $('#feed').innerHTML = feedHTML(items); $('#count').textContent = planCount(items); }
@@ -2074,14 +2150,14 @@ async function liveSync(){
   LIVE.busy = Date.now();
   try {
     const [me, orders] = await Promise.all([API.rpc('my_overview'), API.rpc('my_orders')]);
-    const sig = JSON.stringify([me.unread, me.unread_chats, (orders || []).map(o => [o.id, o.unread, o.last_message_at, o.order_status])]);
+    const sig = JSON.stringify([me.unread, me.unread_chats, (orders || []).map(o => [o.id, o.unread, o.last_message_at, o.order_status, o.last_seen, o.access_status])]);
     if (sig !== LIVE.sig){
       const fresh = (orders || []).some(o => !S.orders.some(x => x.id === o.id));
       if (fresh) await loadAll(); else { S.me = me; S.orders = orders; S.notes = await API.rpc('my_notifications'); }
       LIVE.sig = sig; LIVE.stale = true;
       const head = $('header.top'); if (head) head.outerHTML = topBar();
     }
-    if (LIVE.stale && UI.tab === 'mysubs' && $('#sheet').hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)){
+    if (LIVE.stale && (UI.tab === 'mysubs' || UI.tab === 'messages') && $('#sheet').hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)){
       const y = window.scrollY; render(); window.scrollTo(0, y); LIVE.stale = false;
     }
   } catch(e){} finally { LIVE.busy = 0; }
