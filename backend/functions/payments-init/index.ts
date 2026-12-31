@@ -88,8 +88,17 @@ Deno.serve(async (req: Request) => {
     const paused = await rpc("maintenance_on", {});
     if (paused) return reply({ error: "Payments are paused for maintenance. " + paused }, 503);
 
-    // Secure, unguessable, unique reference (122 random bits). The database also enforces uniqueness.
-    const reference = "SS-" + crypto.randomUUID().replace(/-/g, "").slice(0, 20).toUpperCase();
+    // Seat payments carry the listing code (e.g. SS-NET001-...), so they are easy to match with our order numbers.
+    // It is only a label: the lookup failing never blocks a payment.
+    let tag = "";
+    if (purpose === "SEAT" && PROVIDER === "PAYSTACK" && body.listing_id) {
+      try {
+        const code = String(await rpc("listing_code", { p_listing: body.listing_id }) || "");
+        if (/^[A-Z0-9]{4,12}$/.test(code)) tag = code;
+      } catch { /* no label */ }
+    }
+    // Secure, unguessable, unique reference (random). The database also enforces uniqueness.
+    const reference = "SS-" + (tag ? tag + "-" : "") + crypto.randomUUID().replace(/-/g, "").slice(0, 20).toUpperCase();
     const p = await rpc("payment_create", {
       p_user: user.id, p_reference: reference, p_purpose: purpose,
       p_amount_kobo: purpose === "TOPUP" ? Math.round(Number(body.amount_kobo) || 0) : null,
@@ -113,7 +122,7 @@ Deno.serve(async (req: Request) => {
         body: JSON.stringify({
           email, amount: Number(p.amount_kobo), currency: "NGN", reference,
           callback_url: SITE_URL,
-          metadata: { user_id: user.id, purpose, listing_id: body.listing_id ?? null, custom_fields: [{ display_name: "Payment for", variable_name: "payment_for", value: title }] },
+          metadata: { user_id: user.id, purpose, listing_id: body.listing_id ?? null, custom_fields: [{ display_name: "Payment for", variable_name: "payment_for", value: title }, ...(tag ? [{ display_name: "Listing", variable_name: "listing", value: tag }] : [])] },
         }),
       });
       const j = await r.json().catch(() => ({}));

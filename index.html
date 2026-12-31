@@ -500,6 +500,7 @@ async function loadAll(){
   const saved = !S.catalog ? readPubCache() : null;
   if (saved){ S.catalog = saved.c; S.listings = saved.l; S.booting = !!API.user; render(); }
   let mine = null;
+  const pendingCount = API.user ? API.rpc('host_pending_access_count').catch(() => 0) : null;   // asked alongside, not after
   if (API.user){
     // Everything loads at the same time (one round trip). If an escrow was due and has just been released,
     // the balances are fetched once more so the first screen is still correct.
@@ -519,8 +520,7 @@ async function loadAll(){
   }
   S.catalog = cat; S.listings = list;
   const m = mine ? await mine : null;
-  S.arCount = 0;
-  if (m && m[2] && m[2].length){ try { S.arCount = await API.rpc('host_pending_access_count'); } catch(e){ S.arCount = 0; } }
+  S.arCount = (m && m[2] && m[2].length && await pendingCount) || 0;
   S.booting = false;
   if (m){ [S.me, S.subs, S.hosting, S.wallet, S.notes, S.orders, S.requests, S.refs, S.creator] = m; }
   else { S.me = null; S.subs = []; S.hosting = []; S.wallet = null; S.notes = []; S.orders = []; S.requests = []; S.refs = null; S.creator = null; }
@@ -1336,23 +1336,32 @@ function msgOptions(bub){
   CHAT.edit = bub.dataset.mid; CHAT.optAt = Date.now();
   col.insertAdjacentHTML('beforeend', `<div class="mopt" data-mid="${bub.dataset.mid}"><button class="pr" data-mact="edit">Edit</button><button class="dg" data-mact="del">Delete</button><button data-mact="cancel">Close</button></div>`);
 }
-// press and hold any message: Copy
+// long press (half a second) on any message: Copy
 let HOLD = null, HELD = 0;
 const holdEnd = () => { if (HOLD){ clearTimeout(HOLD.t); HOLD = null; } };
 function copyOption(bub){
-  const col = bub.parentElement; document.querySelectorAll('.chat-box .mopt').forEach(x => x.remove());
-  if (col.querySelector('textarea.edt')) return;
+  if (!bub.isConnected) bub = [...document.querySelectorAll('.chat-box .bub[data-copy]')].find(x => x.dataset.copy === bub.dataset.copy);
+  if (!bub) return;
+  const col = bub.parentElement; if (col.querySelector('textarea.edt')) return;
+  document.querySelectorAll('.chat-box .mopt').forEach(x => x.remove());
   CHAT.edit = bub.dataset.mid || 'copy'; CHAT.optAt = Date.now(); HELD = Date.now(); LASTTAP = {id:null, t:0};
   col.insertAdjacentHTML('beforeend', `<div class="mopt"><button class="pr" data-mact="copy">Copy</button><button data-mact="cancel">Close</button></div>`);
   col.lastElementChild.scrollIntoView({block:'nearest'});
+  if (navigator.vibrate) navigator.vibrate(15);
 }
-document.addEventListener('pointerdown', e => {
+function holdStart(e, p){
   holdEnd();
   const bub = e.target.closest && e.target.closest('.chat-box .bub[data-copy]');
-  if (bub) HOLD = {x:e.clientX, y:e.clientY, t:setTimeout(() => { HOLD = null; if (bub.isConnected) copyOption(bub); }, 500)};
-});
-document.addEventListener('pointermove', e => { if (HOLD && Math.hypot(e.clientX - HOLD.x, e.clientY - HOLD.y) > 10) holdEnd(); });
-['pointerup','pointercancel','scroll'].forEach(n => document.addEventListener(n, holdEnd, true));
+  if (bub) HOLD = {x:p.clientX, y:p.clientY, t:setTimeout(() => { HOLD = null; HELDTOUCH = !!e.touches; copyOption(bub); }, 500)};
+}
+const holdMove = p => { if (HOLD && Math.hypot(p.clientX - HOLD.x, p.clientY - HOLD.y) > 12) holdEnd(); };
+document.addEventListener('touchstart', e => { HELDTOUCH = false; if (e.touches.length === 1) holdStart(e, e.touches[0]); else holdEnd(); }, {passive:true});
+document.addEventListener('touchmove', e => holdMove(e.touches[0]), {passive:true});
+['touchcancel','mouseup'].forEach(n => document.addEventListener(n, holdEnd, {passive:true}));
+let HELDTOUCH = false;
+document.addEventListener('touchend', e => { holdEnd(); if (HELDTOUCH){ HELDTOUCH = false; if (e.cancelable) e.preventDefault(); } }, {passive:false});  // lifting the finger must not press anything
+document.addEventListener('mousedown', e => { if (e.button === 0 && !HOLD) holdStart(e, e); });
+document.addEventListener('mousemove', holdMove);
 document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.chat-box .bub')) e.preventDefault(); });
 document.addEventListener('click', async e => {
   if (HELD && Date.now() - HELD < 700 && e.target.closest && e.target.closest('.chat-box .bub')){ e.preventDefault(); HELD = 0; return; }
@@ -1413,10 +1422,26 @@ async function sendTip(el, mid, sendFn, after){
   catch(err){ toast(err.message || 'Something went wrong.'); }
   el.disabled = false; delete el.dataset.armed; el.textContent = 'Send tip';
 }
-async function chatSheet(mid, keepScroll){
+// chats opened before are kept in memory (not saved on the phone) so they show at once
+const CHATS = new Map();
+const chatKey = mid => ((API.user || {}).id || '') + ':' + mid;
+async function chatSheet(mid){
   if (needAuth()) return;
+  const key = chatKey(mid), shown = CHATS.get(key), opened = Date.now();
+  const waiting = () => { const w = $('#chat-wait'); return !!w && w.dataset.id === String(mid) && !$('#sheet').hidden; };
+  if (shown) paintChat(mid, shown);
+  else { stopChat(); openSheet('Order chat', `<p id="chat-wait" data-id="${esc(String(mid))}" class="muted sm" style="text-align:center;padding:48px 0">Loading chat…</p>`); }
   let c;
-  try { c = await API.rpc('order_chat', {p_membership:mid}); } catch(e){ toast(e.message); return; }
+  try { c = await API.rpc('order_chat', {p_membership:mid}); } catch(e){ if (waiting()) closeSheet(); toast(e.message); return; }
+  CHATS.set(key, c);
+  if (!shown){ if (waiting()) paintChat(mid, c); return; }
+  const input = $('#ch-body');
+  if ($('#sheet').hidden || CHAT.id !== mid || !$('#chat-box') || JSON.stringify(c) === JSON.stringify(shown)) return;
+  // never redraw under someone who is already typing, sending or using a message menu
+  if (!input || input.value || document.activeElement === input || (CHAT.sentAt || 0) >= opened || document.querySelector('.chat-box .mopt')) return;
+  paintChat(mid, c);
+}
+function paintChat(mid, c){
   const o = c.order, buyer = c.role === 'BUYER';
   const stateTxt = {ACTIVE:'Active', COMPLETED:'Completed', DISPUTED:'Reported · support is helping', REFUNDED:'Refunded', PARTIALLY_REFUNDED:'Part refunded'}[o.order_status] || o.order_status;
   const mine = S.subs.find(x => x.id === mid), canComplete = buyer && mine && mine.can_complete;
@@ -1424,7 +1449,7 @@ async function chatSheet(mid, keepScroll){
   openSheet('Order chat', `
     <div class="row">${tile(o)}<div class="grow"><h3 style="font-size:18px">${esc(o.service)}</h3><p class="muted xs">Order ${esc(o.txn_ref || '')} · ${esc(stateTxt)}</p></div>${c.role === 'HOST' || c.role === 'ADMIN' ? `<button class="btn soft sm" type="button" data-act="sendtip" data-id="${mid}" style="flex:none">Send tip</button>` : ''}</div>
     <div class="chat-box" id="chat-box">${chatHTML(c.messages)}</div>
-    <p class="chat-hint">Press and hold a message to copy it. Double-tap your own message to edit or delete it.</p>
+    <p class="chat-hint">Long press a message to copy it. Double-tap your own message to edit or delete it.</p>
     <form class="chat-form" id="f-chat" data-id="${mid}" novalidate><textarea id="ch-body" maxlength="2000" placeholder="Write a message…" aria-label="Message"></textarea><button class="btn primary" type="submit" aria-label="Send">${ic('up')}</button></form>
     <div class="wrap-row">
       ${canComplete ? `<button class="btn primary sm" data-act="complete" data-id="${mid}" data-chat="1">Mark completed</button>` : ''}
@@ -1446,6 +1471,7 @@ async function chatSheet(mid, keepScroll){
       if (CHAT.busy !== started || (ping !== null && ping === CHAT.ping)) return;
       const n = await API.rpc('order_chat', {p_membership:mid}), sig = JSON.stringify(n.messages), b = $('#chat-box');
       if (CHAT.id !== mid || !b || CHAT.busy !== started) return;
+      CHATS.set(chatKey(mid), n);
       if (sig === CHAT.sig){ CHAT.ping = ping; return; }
       // never redraw over a message being edited; an Edit/Delete bar left open stops counting after 8 seconds
       if (b.querySelector('textarea.edt') || (CHAT.edit && Date.now() - CHAT.optAt < 8000)) return;
