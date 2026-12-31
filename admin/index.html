@@ -617,7 +617,7 @@ const PAGE = {
   },
 
   async chats(){
-    const all = cache.chats = await API.rpc('admin_order_chats', {p_search:filter.cq || ''});
+    const raw = cache.chats = await API.rpc('admin_order_chats', {p_search:filter.cq || ''}), all = oneBar(raw);
     const waiting = o => o.status === 'ACTIVE' && o.access_status === 'WAITING' && o.access_type !== 'LOGIN';
     const list = filter.mf === 'waiting' ? all.filter(waiting) : filter.mf === 'reported' ? all.filter(o => o.status === 'DISPUTED') : all;
     const groups = new Map();
@@ -636,7 +636,7 @@ const PAGE = {
         <span class="mtx"><span class="ml1"><b>${esc(o.service)}</b><span class="mcode">${esc(o.list_code || '')}</span></span><span class="ml2"><span class="mlast">${esc([o.plan, '@' + o.host].filter(Boolean).join(' · '))}</span></span></span>
         <span class="muted sm">${g.length}</span><span class="mchev"></span></div><div class="mbody">${g.map(row).join('')}</div></section>`;
     }).join('');
-    return `<div class="ptitle"><h1>Messages</h1><span class="muted">${list.length} orders · ${groups.size} listings</span></div>
+    return `<div class="ptitle"><h1>Messages</h1><span class="muted">${list.length} chats · ${groups.size} listings</span></div>
     <form class="search" id="f-csearch"><input id="cq" placeholder="Order number or username" value="${esc(filter.cq || '')}" autocapitalize="none"><button class="btn primary">Search</button></form>
     ${chipsFor('mf', [['','All'],['waiting',`Waiting invite (${all.filter(waiting).length})`],['reported','Reported']], filter.mf || '')}
     ${html || '<p class="muted">No orders match.</p>'}`;
@@ -880,6 +880,22 @@ async function chatSheet(mid){
   }, 4000);
 }
 const ACHAT = {timer:null, list:'', shut:new Set()};
+// a 2-month purchase or a renewal is the same person in the same listing: show it once
+function oneBar(list){
+  const by = new Map(), now = Date.now();
+  list.forEach(o => { const k = (o.listing_id || o.id) + '|' + o.buyer; if (!by.has(k)) by.set(k, []); by.get(k).push(o); });
+  return [...by.values()].map(g => {
+    g.sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || new Date(a.starts_at) - new Date(b.starts_at));
+    const cur = g.find(o => new Date(o.starts_at) <= now && new Date(o.ends_at) > now) || g[0];
+    const talk = g.filter(o => o.chat_at).sort((a, b) => new Date(b.chat_at) - new Date(a.chat_at))[0] || cur;
+    const waiting = g.find(o => o.status === 'ACTIVE' && o.access_status === 'WAITING');
+    const bad = g.find(o => o.status === 'DISPUTED');
+    return {...cur, last_message:talk.last_message, last_mine:talk.last_mine, last_seen:talk.last_seen, chat_at:talk.chat_at,
+      txn_ref:(g[0].txn_ref || '').replace(/(-L\d+)-\d+$/, '$1'), codes:g.map(o => o.txn_ref).join(' '), unread:g.reduce((t, o) => t + (+o.unread || 0), 0),
+      status:bad ? 'DISPUTED' : waiting ? 'ACTIVE' : cur.status, access_status:waiting ? 'WAITING' : cur.access_status};
+  });
+}
+
 // the Messages page picks up new chats by itself
 setInterval(async () => {
   if (page !== 'chats' || document.hidden || !$('#sheet').hidden || !$('#f-csearch') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)) return;

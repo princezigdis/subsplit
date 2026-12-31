@@ -1018,13 +1018,28 @@ function creatorHTML(){
 }
 /* ---------- Messages: the same order chats, grouped by the listing ---------- */
 const msgWaiting = o => o.status === 'ACTIVE' && o.access_status === 'WAITING' && o.access_type !== 'LOGIN';
+// a 2-month purchase or a renewal is the same person in the same listing: show it once
+function oneBar(list){
+  const by = new Map(), now = Date.now();
+  list.forEach(o => { const k = (o.listing_id || o.id) + '|' + o.buyer; if (!by.has(k)) by.set(k, []); by.get(k).push(o); });
+  return [...by.values()].map(g => {
+    g.sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || new Date(a.starts_at) - new Date(b.starts_at));
+    const cur = g.find(o => new Date(o.starts_at) <= now && new Date(o.ends_at) > now) || g[0];
+    const talk = g.filter(o => o.chat_at).sort((a, b) => new Date(b.chat_at) - new Date(a.chat_at))[0] || cur;
+    const waiting = g.find(o => o.status === 'ACTIVE' && o.access_status === 'WAITING');
+    const bad = g.find(o => o.status === 'DISPUTED');
+    return {...cur, last_message:talk.last_message, last_mine:talk.last_mine, last_seen:talk.last_seen, chat_at:talk.chat_at,
+      txn_ref:(g[0].txn_ref || '').replace(/(-L\d+)-\d+$/, '$1'), codes:g.map(o => o.txn_ref).join(' '), unread:g.reduce((t, o) => t + (+o.unread || 0), 0),
+      status:bad ? 'DISPUTED' : waiting ? 'ACTIVE' : cur.status, access_status:waiting ? 'WAITING' : cur.access_status};
+  });
+}
 function msgRow(o){
   const host = o.role === 'HOST';
   const name = host ? (o.counterparty_name || '@' + o.counterparty) : '@' + o.counterparty;
   const code = (o.txn_ref || '').split('-').slice(1).join('-');
   const when = o.chat_at || o.created_at;
   const tick = o.last_message && o.last_mine ? `<span class="tk${o.last_seen ? ' seen' : ''}" aria-label="${o.last_seen ? 'Seen' : 'Sent'}">${o.last_seen ? '✓✓' : '✓'}</span>` : '';
-  const find = `${name} ${o.counterparty} ${o.txn_ref || ''} ${o.service} ${o.last_message || ''}`.toLowerCase();
+  const find = `${name} ${o.counterparty} ${o.codes || o.txn_ref || ''} ${o.service} ${o.last_message || ''}`.toLowerCase();
   return `<button type="button" class="mrow${o.unread ? ' unr' : ''}" data-act="chat" data-id="${o.id}" data-find="${esc(find)}">
     <span class="mav">${avatarOk(o.counterparty_avatar) ? avatarSVG(o.counterparty_avatar) : esc((o.counterparty || '?')[0].toUpperCase())}</span>
     <span class="mtx"><span class="ml1"><b>${esc(name)}</b><span class="mcode">${esc(code)}</span><span class="mtime">${dayKey(when) === dayKey(Date.now()) ? hm(when) : fmtShort(when)}</span></span>
@@ -1033,7 +1048,7 @@ function msgRow(o){
 function viewMessages(){
   const head = `<div class="ptitle"><div class="row" style="gap:6px"><button class="mback" data-act="tab" data-v="mysubs" aria-label="Back">‹</button><h1>Messages</h1></div></div>`;
   if (!S.me) return head + signInPrompt('Your messages live here', 'Sign in to see your chats.');
-  const all = S.orders, unread = all.filter(o => o.unread), waiting = all.filter(msgWaiting);
+  const all = oneBar(S.orders), unread = all.filter(o => o.unread), waiting = all.filter(msgWaiting);
   const list = UI.mf === 'unread' ? unread : UI.mf === 'waiting' ? waiting : all;
   const groups = new Map();
   list.forEach(o => { const k = o.listing_id || o.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); });
