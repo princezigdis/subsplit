@@ -531,6 +531,7 @@ async function loadAll(){
   S.booting = false;
   if (m){ [S.me, S.subs, S.hosting, S.wallet, S.notes, S.orders, S.requests, S.refs, S.creator] = m; }
   else { S.me = null; S.subs = []; S.hosting = []; S.wallet = null; S.notes = []; S.orders = []; S.requests = []; S.refs = null; S.creator = null; }
+  if (S.me) setTimeout(newYearPopup, 1500);
 }
 /* ---------- network check: warns or blocks when many accounts share one network (settings: admin Risk page) ---------- */
 async function trackIp(){
@@ -774,7 +775,22 @@ function feedHTML(items){
 function invitePromo(){
   return ((S.catalog && S.catalog.promos) || []).find(p => p.requires_referral && !p.reward_referrer_kobo && !p.reward_referee_kobo && !p.banner_url);
 }
+/* New Year greeting for 48 hours. It takes the invite strip's place, then the strip comes back by itself. */
+const NY_END = Date.parse('2027-01-03T00:35:00+01:00');
+const newYear = () => Date.now() < NY_END;
+const NY_PAYING = /reference|trxref/i.test(location.search);   // never cover a payment result
+function newYearSheet(){
+  openSheet('Happy New Year! 🎉', `<p>Happy New Year from all of us at ${esc(settings().site_name)}.</p><p class="muted">Thank you for joining us. We wish you a great 2027.</p><button class="btn primary block" data-act="close">Thank you</button>`);
+}
+// Greets each signed-in person once, including someone who has just signed up.
+function newYearPopup(){
+  if (!newYear() || NY_PAYING || !S.me || !$('#sheet').hidden) return;
+  const key = 'ss-ny2027-' + ((S.me.profile || {}).id || '');
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch(e){ return; }
+  newYearSheet();
+}
 function inviteStripHTML(){
+  if (newYear()) return `<button class="promo-strip" data-act="newyear"><span aria-hidden="true">🎉</span><b>Happy New Year from ${esc(settings().site_name)}!</b><span aria-hidden="true">›</span></button>`;
   const p = invitePromo();
   return p ? `<button class="promo-strip" data-act="invite">${ic('users')}<b>${esc(p.title)}</b><span aria-hidden="true">›</span></button>` : '';
 }
@@ -785,6 +801,7 @@ function inviteSheet(){
 }
 // Pops up for members who have joined a plan, at most once a day. Never covers anything already open.
 function invitePopup(){
+  if (newYear()) return;
   const p = invitePromo();
   if (!S.me || !S.subs.length || !p || p.popup === false || !$('#sheet').hidden) return;
   const today = new Date().toDateString();
@@ -2174,6 +2191,7 @@ document.addEventListener('click', async e => {
     case 'feecalc': feeCalcSheet(); break;
     case 'requests': requestsSheet(); break;
     case 'invite': inviteSheet(); break;
+    case 'newyear': newYearSheet(); break;
     case 'shareref': {
       const url = location.origin + location.pathname + '?ref=' + S.refs.code;
       if (navigator.share){ try { await navigator.share({title:settings().site_name, text:`Join me on ${settings().site_name}. Use my code ${S.refs.code}.`, url}); break; } catch(err){ if (err.name === 'AbortError') break; } }
