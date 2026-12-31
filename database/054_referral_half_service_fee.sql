@@ -45,3 +45,24 @@ select 'Invite friends, earn money',
   'Your friend must sign up with your link or code and pay for a seat. Paid once for each friend, on their first payment. Gifted seats and accounts that already bought before do not count.',
   0, 0, 0, true, true, now()
 where not exists (select 1 from public.promotions where title = 'Invite friends, earn money');
+
+-- Follow-up (migration referral_share_follows_promo_switch):
+-- the display promo (zero fixed rewards) must never consume a referral in the old promo path,
+-- and switching it off in admin must stop the reward.
+do $$
+declare d text;
+begin
+  d := pg_get_functiondef('public._referral_share(uuid,uuid)'::regprocedure);
+  if position('from promotions' in d) = 0 then
+    d := replace(d, 'if coalesce(v_bps, 0) <= 0 then return false; end if;',
+      'if coalesce(v_bps, 0) <= 0 then return false; end if;
+  if not exists (select 1 from promotions where active and requires_referral and reward_referrer_kobo = 0 and reward_referee_kobo = 0
+      and starts_at <= now() and (ends_at is null or ends_at > now())) then return false; end if;');
+    execute d;
+  end if;
+  d := pg_get_functiondef('public._referral_check(uuid,uuid,bigint)'::regprocedure);
+  if position('reward_referrer_kobo > 0 or reward_referee_kobo > 0' in d) = 0 then
+    d := replace(d, 'and p_amount >= min_purchase_kobo', 'and p_amount >= min_purchase_kobo and (reward_referrer_kobo > 0 or reward_referee_kobo > 0)');
+    execute d;
+  end if;
+end $$;
