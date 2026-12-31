@@ -672,9 +672,19 @@ const PAGE = {
   },
 
   async promos(){
-    const [list, refs] = await Promise.all([API.rpc('admin_promos'), API.rpc('admin_referrals')]);
+    const [list, refs, inv] = await Promise.all([API.rpc('admin_promos'), API.rpc('admin_referrals'), API.rpc('admin_invite')]);
     cache.promos = list;
     return `<div class="ptitle"><h1>Referrals & promotions</h1><button class="btn primary" data-act="promo">${ic('plus')} New promotion</button></div>
+    <form class="card form" id="f-invite" novalidate><h3>Invite friends campaign</h3>
+      <label class="check"><input type="checkbox" id="iv-on" ${inv.active ? 'checked' : ''}> Campaign is on</label>
+      <div class="field"><label for="iv-title">Banner text (top of Explore)</label><input id="iv-title" maxlength="80" value="${esc(inv.title || '')}"></div>
+      <div class="field"><label for="iv-desc">Message</label><textarea id="iv-desc" maxlength="500">${esc(inv.description || '')}</textarea></div>
+      <div class="field"><label for="iv-terms">Terms</label><textarea id="iv-terms" maxlength="1000">${esc(inv.terms || '')}</textarea></div>
+      <div class="field"><label for="iv-btn">Share button text</label><input id="iv-btn" maxlength="40" value="${esc(inv.button_text || '')}" placeholder="Share my invite link"></div>
+      <div class="field"><label for="iv-pct">Inviter gets this % of the service fee</label><input id="iv-pct" inputmode="decimal" value="${Number(inv.share_pct || 0)}"></div>
+      <label class="check"><input type="checkbox" id="iv-pop" ${inv.popup === false ? '' : 'checked'}> Pop up for people who joined a plan (once a day)</label>
+      <p class="muted xs">If you change the percentage, change the words too. Paid on the friend's first payment.</p>
+      <button class="btn primary" type="submit">Save campaign</button></form>
     <p class="tip">Rewards are paid through the ledger once, on the referred person's first qualifying purchase while a promotion is live. Reward money comes from the platform account.</p>
     <div class="grid">${list.length ? list.map(p => `<div class="card tap" data-act="promo" data-id="${p.id}">${p.banner_url ? `<img src="${esc(p.banner_url)}" alt="" style="width:100%;max-height:120px;object-fit:cover;border-radius:12px">` : ''}
       <div class="row between"><h3>${esc(p.title)}</h3>${p.live ? P('good', 'Live') : p.active ? P('neutral', 'Scheduled / ended') : P('neutral', 'Off')}</div>
@@ -1420,6 +1430,8 @@ document.addEventListener('submit', async e => {
       const mid = f.dataset.id, body = val('ac-body').trim(); if (!body){ toast('Write a message first.'); break; }
       try { await API.rpc('admin_order_send', {p_membership:mid, p_body:body}); toast('Sent.'); chatSheet(mid); } catch(err){ toast(err.message); }
       break; }
+    case 'f-invite': run(btn, () => API.rpc('admin_save_invite', {p:{active:chk('iv-on'), title:val('iv-title'), description:val('iv-desc'), terms:val('iv-terms'),
+      button_text:val('iv-btn'), share_pct:val('iv-pct'), popup:chk('iv-pop')}}), 'Campaign saved. The site shows it within a few minutes.'); break;
     case 'f-promo': run(btn, () => API.rpc('admin_save_promo', {p:{id:f.dataset.id || null, title:val('pr-title'), banner_url:val('pr-banner').trim(), description:val('pr-desc'), terms:val('pr-terms'),
       reward_referrer_kobo:toKobo(val('pr-ref')), reward_referee_kobo:toKobo(val('pr-fr')), min_purchase_kobo:toKobo(val('pr-min')),
       starts_at:val('pr-start') ? new Date(val('pr-start')).toISOString() : null, ends_at:val('pr-end') ? new Date(val('pr-end')).toISOString() : null,
