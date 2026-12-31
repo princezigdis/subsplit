@@ -162,6 +162,7 @@ textarea{min-height:80px;resize:vertical}
 <div id="toast" role="status" hidden></div>
 <script src="../config.js"></script>
 <script src="../api.js"></script>
+<script src="/fresh.js"></script>
 <script>
 /* =====================================================================
    SplitSub Admin
@@ -269,6 +270,7 @@ async function boot(){
   try { ME = await API.rpc('admin_me'); }
   catch(e){ if (e.status === 403) { deniedScreen(); return; } if (e.status === 401){ API.forgetSession(); loginScreen('Your session expired. Please sign in again.'); return; } loginScreen(e.message); return; }
   try { SETTINGS = await API.rpc('admin_get_settings'); } catch(e){ SETTINGS = {categories:[]}; }
+  { const t = sessionStorage.getItem('ss-reopen'); sessionStorage.removeItem('ss-reopen'); if (t && PAGE[t]) page = t; }
   await show(page);
 }
 
@@ -898,7 +900,7 @@ function oneBar(list){
 
 // the Messages page picks up new chats by itself
 setInterval(async () => {
-  if (page !== 'chats' || document.hidden || !$('#sheet').hidden || !$('#f-csearch') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)) return;
+  if (page !== 'chats' || document.hidden || (window.ssIdle && !ssIdle()) || !$('#sheet').hidden || !$('#f-csearch') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)) return;
   try {
     const html = await PAGE.chats(), now = JSON.stringify(cache.chats);
     if (page === 'chats' && $('#sheet').hidden && now !== ACHAT.list){ ACHAT.list = now; const y = window.scrollY; app.innerHTML = shell(html); window.scrollTo(0, y); }

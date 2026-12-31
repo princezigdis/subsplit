@@ -381,6 +381,7 @@ details.card ul{padding-left:18px;display:grid;gap:6px}
 
 <script src="config.js"></script>
 <script src="api.js"></script>
+<script src="/fresh.js"></script>
 <script>
 /* =====================================================================
    SplitSub customer app
@@ -2172,7 +2173,8 @@ async function liveSync(){
       LIVE.sig = sig; LIVE.stale = true;
       const head = $('header.top'); if (head) head.outerHTML = topBar();
     }
-    if (LIVE.stale && (UI.tab === 'mysubs' || UI.tab === 'messages') && $('#sheet').hidden && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)){
+    // only redraw when the person has left the screen alone for a few seconds, so a tap never lands on the wrong row
+    if (LIVE.stale && (UI.tab === 'mysubs' || UI.tab === 'messages') && $('#sheet').hidden && (!window.ssIdle || ssIdle()) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName)){
       const y = window.scrollY; render(); window.scrollTo(0, y); LIVE.stale = false;
     }
   } catch(e){} finally { LIVE.busy = 0; }
@@ -2366,6 +2368,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => navigato
   const draft = readDraft();
   { const rq = new URLSearchParams(location.search).get('ref'); if (rq){ PENDING_REF = rq.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12); history.replaceState(null, '', location.pathname); } }
   await refresh();
+  { const t = sessionStorage.getItem('ss-reopen'); sessionStorage.removeItem('ss-reopen'); if (t && t !== UI.tab && VIEWS[t]){ UI.tab = t; render(); } }
   setTimeout(() => { trackVisit(false); if (S.me) trackVisit(true); }, 800);
   if (PENDING_REF && !S.me) authSheet('up');
   if (back && back.error) toast(back.error);
