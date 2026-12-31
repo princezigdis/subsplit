@@ -330,6 +330,9 @@ details.card ul{padding-left:18px;display:grid;gap:6px}
 .pill.b{background:var(--brand-soft);color:var(--brand-strong)} .pill.s{background:var(--good-soft);color:var(--good)}
 .chat-form{display:flex;gap:8px;align-items:flex-end}
 .chat-form textarea{min-height:46px;height:46px;border-radius:23px;padding:12px 16px;resize:none}
+.promo-strip{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 10px;padding:11px 14px;border:0;border-radius:var(--r-lg);background:linear-gradient(135deg,var(--brand),var(--brand-strong));color:#fff;font:inherit;font-size:14.5px;text-align:left;cursor:pointer}
+.promo-strip b{flex:1}
+.promo-strip svg{width:18px;height:18px;flex:none}
 .promo{background:linear-gradient(135deg,var(--brand),var(--brand-strong));color:#fff;border-radius:var(--r-lg);overflow:hidden;display:grid;box-shadow:var(--shadow)}
 .promo img{width:100%;max-height:150px;object-fit:cover;display:block}
 .promo .in{padding:16px 18px;display:grid;gap:6px}
@@ -763,8 +766,28 @@ function feedHTML(items){
   return (open.length ? open.map(card).join('') : '<div class="empty"><span>No open seats here right now. See the sold out plans below.</span></div>') +
     (sold.length ? `<div class="sec-head"><h2>Sold out subscriptions</h2>${sold.length > 1 ? '<span class="muted sm">Swipe →</span>' : ''}</div><div class="hscroll">${sold.map(card).join('')}</div>` : '');
 }
+/* The invite campaign is a slim strip above the hero, so the plans stay in view. Other promos keep the big banner. */
+function invitePromo(){
+  return ((S.catalog && S.catalog.promos) || []).find(p => p.requires_referral && !p.reward_referrer_kobo && !p.reward_referee_kobo && !p.banner_url);
+}
+function inviteStripHTML(){
+  const p = invitePromo();
+  return p ? `<button class="promo-strip" data-act="invite">${ic('users')}<b>${esc(p.title)}</b><span aria-hidden="true">›</span></button>` : '';
+}
+function inviteSheet(){
+  const p = invitePromo(); if (!p) return;
+  openSheet(esc(p.title), `<p>${esc(p.description)}</p>${p.terms ? `<p class="muted xs">${esc(p.terms)}</p>` : ''}
+    ${S.me && S.refs ? `<button class="btn primary block" data-act="shareref">${ic('share')} Share my invite link</button>` : `<button class="btn primary block" data-act="auth">Sign in to get your link</button>`}`);
+}
+// Pops up for members who have joined a plan, at most once a day. Never covers anything already open.
+function invitePopup(){
+  if (!S.me || !S.subs.length || !invitePromo() || !$('#sheet').hidden) return;
+  const today = new Date().toDateString();
+  try { if (localStorage.getItem('ss-invite-pop') === today) return; localStorage.setItem('ss-invite-pop', today); } catch(e){ return; }
+  inviteSheet();
+}
 function promoHTML(){
-  const list = (S.catalog && S.catalog.promos) || [];
+  const inv = invitePromo(), list = ((S.catalog && S.catalog.promos) || []).filter(p => p !== inv);
   return list.map(p => `<section class="promo">${p.banner_url ? `<img src="${esc(p.banner_url)}" alt="" decoding="async">` : ''}<div class="in"><h3>${esc(p.title)}</h3>
     ${p.description ? `<p>${esc(p.description)}</p>` : ''}
     ${p.reward_referrer_kobo || p.reward_referee_kobo ? `<p><b>${p.reward_referrer_kobo ? 'Invite a friend: you get ' + naira(p.reward_referrer_kobo) : ''}${p.reward_referrer_kobo && p.reward_referee_kobo ? ' · ' : ''}${p.reward_referee_kobo ? 'they get ' + naira(p.reward_referee_kobo) : ''}</b></p>` : ''}
@@ -776,6 +799,7 @@ function viewExplore(){
   const cats = ['All', ...s.categories.filter(c => S.listings.some(l => l.category === c))];
   const activeFilters = (UI.access !== 'ANY') + UI.verified + !!UI.maxPrice + (UI.sort !== 'popular');
   return `
+  ${inviteStripHTML()}
   <section class="hero">
     <span class="eyebrow">${ic('users')} Shared access</span>
     <h1>${esc(s.hero_title)}</h1>
@@ -2144,6 +2168,7 @@ document.addEventListener('click', async e => {
     case 'rcptprint': printReceipt(); break;
     case 'feecalc': feeCalcSheet(); break;
     case 'requests': requestsSheet(); break;
+    case 'invite': inviteSheet(); break;
     case 'shareref': {
       const url = location.origin + location.pathname + '?ref=' + S.refs.code;
       if (navigator.share){ try { await navigator.share({title:settings().site_name, text:`Join me on ${settings().site_name}. Use my code ${S.refs.code}.`, url}); break; } catch(err){ if (err.name === 'AbortError') break; } }
@@ -2426,6 +2451,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => navigato
   const plan = new URLSearchParams(location.search).get('plan') || new URLSearchParams(location.search).get('listing');
   if (plan){ history.replaceState(null, '', location.pathname); UI.tab = 'explore'; render(); detailSheet(plan); }
   else if (!back) await restoreDraft(draft);
+  if (!back && !plan) setTimeout(invitePopup, 1500);
 })();
 </script>
 </body>
