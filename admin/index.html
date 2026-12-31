@@ -589,7 +589,7 @@ const PAGE = {
     const r = cache.search;
     return `<div class="ptitle"><h1>Find a transaction</h1></div>
     <form class="search" id="f-search"><input id="sq" placeholder="Transaction ID, order ID, payment reference or withdrawal ID" value="${esc(filter.sq || '')}" autocapitalize="none"><button class="btn primary">Search</button></form>
-    <p class="tip">Works with order IDs (SUB-…), payment references (SS-…), withdrawal IDs (WDR-…), ledger IDs (PAY-, REL-, CRD-…) and dispute IDs.</p>
+    <p class="tip">Works with order IDs (like NET001-L02, or an old SUB-…), payment references (SS-…), withdrawal IDs (WDR-…), ledger IDs (PAY-, REL-, CRD-…) and dispute IDs.</p>
     ${r ? txnView(r) : ''}`;
   },
 
@@ -1128,7 +1128,7 @@ function membershipSheet(id){
       <div><span>Period</span><b>${fmtD(m.starts_at)} – ${fmtD(m.ends_at)}</b></div><div><span>Order ID</span><b>${esc(m.txn_ref || '')} <button class="link" data-act="copy" data-v="${esc(m.txn_ref || '')}">copy</button></b></div><div><span>Seat price</span><b class="num">${naira(m.amount_kobo)}</b></div><div><span>Buyer fee</span><b class="num">${naira(m.buyer_fee_kobo)}</b></div><div><span>Escrow releases</span><b>${fmtD(m.release_at)}</b></div>
       <div><span>Platform fee (10%)</span><b class="num">${naira(m.fee_kobo)}</b></div><div><span>Host share</span><b class="num">${naira(m.host_kobo)}</b></div>
       <div><span>Money</span><b>${esc(m.escrow.toLowerCase())}${m.refund_kobo ? ' · refunded ' + naira(m.refund_kobo) : ''}</b></div></div>
-    ${m.periods > 1 ? `<p class="tip">Month ${m.period_no} of ${m.periods} in order ${esc(m.order_ref || '')}. Each month is paid to the host when it ends.</p>` : ''}
+    ${m.periods > 1 ? `<p class="tip">Month ${m.period_no} of ${m.periods} of one purchase. Each month is paid to the host when it ends.</p>` : ''}
     ${m.moved_to ? '<p class="tip">This seat was moved to another plan.</p>' : ''}
     <div class="wrap-row"><button class="btn sm soft" data-act="achat" data-id="${m.id}">${ic('chat')} Order chat</button><button class="btn sm line" data-act="findtx" data-v="${esc(m.txn_ref || '')}">Full transaction view</button>
       ${(m.status === 'ACTIVE') && held && new Date(m.ends_at) > new Date() ? `<button class="btn sm primary" data-act="movesheet" data-id="${m.id}">Move to another plan</button>` : ''}</div>
