@@ -17,6 +17,10 @@ if(b.readyState==='complete'){setTimeout(go,1500)}else{f.addEventListener('load'
 fbq('init', '1538861401472690');
 fbq('track', 'PageView');
 window.px = function(ev, data){ try { if (window.fbq) fbq('track', ev, data || {}); } catch (e) { /* ads tracking must never break the app */ } };
+// Purchases go to Meta only for people who came in through our Meta ad link (?utm_source=meta), for 7 days after that.
+try { if (/[?&]utm_source=meta(&|$)/i.test(location.search)) localStorage.setItem('ss-meta', String(Date.now())); } catch (e) {}
+window.pxBuy = function(kobo, ref){ try { var t = +localStorage.getItem('ss-meta'); if (!t || Date.now() - t > 6048e5 || !(kobo > 0) || !window.fbq) return; fbq('track', 'Purchase', {value: kobo / 100, currency: 'NGN'}, {eventID: String(ref)}); } catch (e) {} };
+function pxBuyJoin(r){ try { var m = (S.subs || []).find(function(x){ return (x.membership_id || x.id) === r.membership_id; }); if (m) pxBuy(m.periods > 1 ? m.order_total_kobo : m.total_kobo, r.membership_id); } catch (e) {} }
 </script>
 <noscript><img height="1" width="1" style="display:none"
 src="https://www.facebook.com/tr?id=1538861401472690&ev=PageView&noscript=1"
@@ -2084,14 +2088,14 @@ document.addEventListener('click', async e => {
     case 'payWallet': {
       const c = $('#j-contact'), mo = J ? J.months : 1, sd = J ? J.start : lagosToday();
       const r = await run(el, () => API.rpc('join_with_wallet', {p_listing:id, p_contact:c ? c.value.trim() : '', p_months:mo, p_start:sd}));
-      if (r){ const l = S.listings.find(x => x.id === id) || {}; await accessSheet(id); toast(`You joined ${l.service || 'the plan'} for ${lenWord(mo)}!`); }
+      if (r){ pxBuyJoin(r); const l = S.listings.find(x => x.id === id) || {}; await accessSheet(id); toast(`You joined ${l.service || 'the plan'} for ${lenWord(mo)}!`); }
       break; }
     case 'payCard': { const c = $('#j-contact'); startPay(el, {purpose:'SEAT', listing_id:id, contact:c ? c.value.trim() : '', months:J ? J.months : 1, start_date:J ? J.start : lagosToday()}); break; }
     case 'pnext': if (PJ){ PJ.next = el.checked; pRequote(); } break;
     case 'pagree': if (PJ){ PJ.agree = el.checked; pSync(); } break;
     case 'pWallet': { const c = $('#j-contact'); if (!PJ || !PJ.agree) break;
       const r = await run(el, () => API.rpc('join_prorated_wallet', {p_listing:id, p_contact:c ? c.value.trim() : '', p_include_next:PJ.next, p_agree:PJ.q.agreement_version}));
-      if (r){ const l = S.listings.find(x => x.id === id) || PJ.l || {}; await accessSheet(id); toast(`You joined ${l.service || 'the plan'}!`); }
+      if (r){ pxBuyJoin(r); const l = S.listings.find(x => x.id === id) || PJ.l || {}; await accessSheet(id); toast(`You joined ${l.service || 'the plan'}!`); }
       break; }
     case 'pCard': { const c = $('#j-contact'); if (!PJ || !PJ.agree) break;
       startPay(el, {purpose:'SEAT', listing_id:id, contact:c ? c.value.trim() : '', include_next:PJ.next, use_wallet:v === '1', agree:PJ.q.agreement_version}); break; }
@@ -2440,7 +2444,7 @@ async function handlePaymentReturn(){
   try { r = await API.fn('payments-verify', {reference:ref}); } catch(e){ r = {status:'ERROR', message:e.message}; }
   await loadAll(); render();
   if (r.status === 'SUCCESS'){
-    if (r.purpose === 'SEAT' && r.joined){ UI.tab = 'mysubs'; UI.subs = 'active'; render(); resultSheet(true, "You're in!", `Payment of ${naira(r.amount_kobo)} confirmed and your seat is reserved. Your access is in My Subs.`); }
+    if (r.purpose === 'SEAT' && r.joined){ pxBuy(r.amount_kobo, ref); UI.tab = 'mysubs'; UI.subs = 'active'; render(); resultSheet(true, "You're in!", `Payment of ${naira(r.amount_kobo)} confirmed and your seat is reserved. Your access is in My Subs.`); }
     else if (r.purpose === 'SEAT'){ resultSheet(false, 'Seat not reserved', `${esc(r.message || 'The seat was taken before your payment finished.')} Your ${naira(r.amount_kobo)} is safe in your wallet.`); }
     else { UI.tab = 'wallet'; render(); resultSheet(true, 'Money added', `${naira(r.amount_kobo)} was added to your wallet.`); }
   } else if (r.status === 'PENDING' && /^(cancel|fail)/i.test(q.get('status') || '')){
