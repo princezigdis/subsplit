@@ -2089,7 +2089,7 @@ document.addEventListener('click', async e => {
       const r = await run(el, () => API.rpc('join_with_wallet', {p_listing:id, p_contact:c ? c.value.trim() : '', p_months:mo, p_start:sd}));
       if (r){ pxBuyJoin(r); const l = S.listings.find(x => x.id === id) || {}; await accessSheet(id); toast(`You joined ${l.service || 'the plan'} for ${lenWord(mo)}!`); }
       break; }
-    case 'payCard': { const c = $('#j-contact'); startPay(el, {purpose:'SEAT', listing_id:id, contact:c ? c.value.trim() : '', months:J ? J.months : 1, start_date:J ? J.start : lagosToday()}); break; }
+    case 'payCard': { const c = $('#j-contact'); startPay(el, {purpose:'SEAT', listing_id:id, contact:c ? c.value.trim() : '', months:J ? J.months : 1, start_date:J ? J.start : lagosToday(), agree:'seat-terms'}); break; } // the server refuses a seat payment without this; the screen says joining means agreeing
     case 'pnext': if (PJ){ PJ.next = el.checked; pRequote(); } break;
     case 'pagree': if (PJ){ PJ.agree = el.checked; pSync(); } break;
     case 'pWallet': { const c = $('#j-contact'); if (!PJ || !PJ.agree) break;
