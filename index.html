@@ -5,6 +5,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://www.facebook.com https://connect.facebook.net; frame-src 'self' blob: https://*.supabase.co; media-src 'self' blob: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- Meta Pixel Code -->
 <script>
+// Meta hears nothing at all unless the visitor came in through our Meta ad link (?utm_source=meta); that is remembered for 7 days.
+window.fromMeta = (function(){ var here = /[?&]utm_source=meta(&|$)/i.test(location.search); try { if (here) localStorage.setItem('ss-meta', String(Date.now())); var t = +localStorage.getItem('ss-meta'); return here || (!!t && Date.now() - t < 6048e5); } catch (e) { return here; } })();
+if (window.fromMeta) {
 !function(f,b,e,v,n,t,s)
 {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
 n.callMethod.apply(n,arguments):n.queue.push(arguments)};
@@ -16,15 +19,11 @@ if(b.readyState==='complete'){setTimeout(go,1500)}else{f.addEventListener('load'
 'https://connect.facebook.net/en_US/fbevents.js');
 fbq('init', '1538861401472690');
 fbq('track', 'PageView');
-window.px = function(ev, data){ try { if (window.fbq) fbq('track', ev, data || {}); } catch (e) { /* ads tracking must never break the app */ } };
-// Purchases go to Meta only for people who came in through our Meta ad link (?utm_source=meta), for 7 days after that.
-try { if (/[?&]utm_source=meta(&|$)/i.test(location.search)) localStorage.setItem('ss-meta', String(Date.now())); } catch (e) {}
-window.pxBuy = function(kobo, ref){ try { var t = +localStorage.getItem('ss-meta'); if (!t || Date.now() - t > 6048e5 || !(kobo > 0) || !window.fbq) return; fbq('track', 'Purchase', {value: kobo / 100, currency: 'NGN'}, {eventID: String(ref)}); } catch (e) {} };
+}
+window.px = function(ev, data, opts){ try { if (window.fromMeta && window.fbq) fbq('track', ev, data || {}, opts || {}); } catch (e) { /* ads tracking must never break the app */ } };
+window.pxBuy = function(kobo, ref){ if (kobo > 0) window.px('Purchase', {value: kobo / 100, currency: 'NGN'}, {eventID: String(ref)}); };
 function pxBuyJoin(r){ try { var m = (S.subs || []).find(function(x){ return (x.membership_id || x.id) === r.membership_id; }); if (m) pxBuy(m.periods > 1 ? m.order_total_kobo : m.total_kobo, r.membership_id); } catch (e) {} }
 </script>
-<noscript><img height="1" width="1" style="display:none"
-src="https://www.facebook.com/tr?id=1538861401472690&ev=PageView&noscript=1"
-/></noscript>
 <!-- End Meta Pixel Code -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <script>if (window.top !== window.self) { document.documentElement.style.display = "none"; try { window.top.location = window.location.href; } catch (e) {} }</script>
